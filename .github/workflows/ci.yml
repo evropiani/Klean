@@ -11,48 +11,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  toolchain:
-    name: Toolchain info (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-latest]
+  core-tests:
+    name: Sorting logic tests
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 15
     steps:
-      - name: Xcode and SDKs
+      - uses: actions/checkout@v4
+      - name: Run tests
+        run: swift test
+
+  ios-build:
+    name: iOS app build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
         run: |
-          sw_vers
-          ls -d /Applications/Xcode*.app
           NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
-          echo "Newest: $NEWEST"
           sudo xcode-select -s "$NEWEST"
           xcodebuild -version
-          swift --version
-          xcodebuild -showsdks
-          xcrun simctl list devices available | head -40
-      - name: SDK symbols
+      - name: Build for the iOS Simulator
         run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "SDK: $SDK"
-          echo "--- Photos screen recording symbols"
-          grep -rn "ScreenRecording" "$SDK/System/Library/Frameworks/Photos.framework/Headers/" || true
-          echo "--- FoundationModels"
-          FM="$SDK/System/Library/Frameworks/FoundationModels.framework"
-          ls "$FM" "$FM/Modules" "$FM/Modules/FoundationModels.swiftmodule" || true
-          IF=$(ls "$FM/Modules/FoundationModels.swiftmodule/"*ios.swiftinterface | head -1)
-          echo "Interface: $IF"
-          grep -n -E "struct Attachment|ImageAttachmentContent|CGImagePropertyOrientation|samplingMode|sampling:|enum UnavailableReason|case (deviceNotEligible|appleIntelligenceNotEnabled|modelNotReady)|var isAvailable|var contextSize|anyOf|func respond|enum LanguageModelError|case (refusal|guardrailViolation|rateLimited|contextSizeExceeded|timeout)|struct Variant|displayName" "$IF" | cut -c1-420 || true
-      - name: Vision classifier labels
-        run: |
-          cat > /tmp/ids.swift <<'SWIFT'
-          import Vision
-          let request = VNClassifyImageRequest()
-          do {
-              let ids = try request.supportedIdentifiers()
-              print("VISION_IDS \(ids.count): " + ids.joined(separator: ","))
-          } catch {
-              print("supportedIdentifiers failed: \(error)")
-          }
-          SWIFT
-          swift /tmp/ids.swift || true
+          set -o pipefail
+          xcodebuild build \
+            -project Klean.xcodeproj \
+            -target Klean \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log | grep -E "(error|warning):|BUILD (SUCCEEDED|FAILED)|^\*\*" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Keep the full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
+
+  xcode27-probe:
+    name: Is there a macOS 27 runner?
+    runs-on: macos-27
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sw_vers
+          ls -d /Applications/Xcode*.app
