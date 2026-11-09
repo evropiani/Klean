@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "cc/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  toolchain:
+    name: Toolchain info
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Xcode and SDKs
+        run: |
+          sw_vers
+          ls -d /Applications/Xcode*.app
+          NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          echo "Newest: $NEWEST"
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version
+          swift --version
+          xcodebuild -showsdks
+          xcrun simctl list devices available | head -40
+      - name: SDK symbols
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK: $SDK"
+          echo "--- Photos screen recording symbols"
+          grep -rn "ScreenRecording" "$SDK/System/Library/Frameworks/Photos.framework/Headers/" || true
+          echo "--- FoundationModels"
+          FM="$SDK/System/Library/Frameworks/FoundationModels.framework"
+          ls "$FM" "$FM/Modules" "$FM/Modules/FoundationModels.swiftmodule" || true
+          IF=$(ls "$FM/Modules/FoundationModels.swiftmodule/"*ios.swiftinterface | head -1)
+          echo "Interface: $IF"
+          grep -n -E "struct Attachment|ImageAttachmentContent|CGImagePropertyOrientation|samplingMode|sampling:|enum UnavailableReason|case (deviceNotEligible|appleIntelligenceNotEnabled|modelNotReady)|var isAvailable|var contextSize|anyOf|func respond|enum LanguageModelError|case (refusal|guardrailViolation|rateLimited|contextSizeExceeded|timeout)|struct Variant|displayName" "$IF" | cut -c1-420 || true
