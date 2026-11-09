@@ -12,9 +12,13 @@ concurrency:
 
 jobs:
   toolchain:
-    name: Toolchain info
-    runs-on: macos-26
+    name: Toolchain info (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-latest]
     steps:
       - name: Xcode and SDKs
         run: |
@@ -39,3 +43,16 @@ jobs:
           IF=$(ls "$FM/Modules/FoundationModels.swiftmodule/"*ios.swiftinterface | head -1)
           echo "Interface: $IF"
           grep -n -E "struct Attachment|ImageAttachmentContent|CGImagePropertyOrientation|samplingMode|sampling:|enum UnavailableReason|case (deviceNotEligible|appleIntelligenceNotEnabled|modelNotReady)|var isAvailable|var contextSize|anyOf|func respond|enum LanguageModelError|case (refusal|guardrailViolation|rateLimited|contextSizeExceeded|timeout)|struct Variant|displayName" "$IF" | cut -c1-420 || true
+      - name: Vision classifier labels
+        run: |
+          cat > /tmp/ids.swift <<'SWIFT'
+          import Vision
+          let request = VNClassifyImageRequest()
+          do {
+              let ids = try request.supportedIdentifiers()
+              print("VISION_IDS \(ids.count): " + ids.joined(separator: ","))
+          } catch {
+              print("supportedIdentifiers failed: \(error)")
+          }
+          SWIFT
+          swift /tmp/ids.swift || true
