@@ -100,10 +100,39 @@ jobs:
       - name: Let the app sort the library on its own
         run: |
           mkdir -p out
-          xcrun simctl launch --stdout="$PWD/out/app-output.txt" --stderr="$PWD/out/app-errors.txt" \
-            "$UDID" "$BUNDLE_ID" -KleanSelfCheck YES
-          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
-          for attempt in $(seq 1 90); do
+          DATA=""
+          TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+          show_grant() {
+            sqlite3 "$TCC" "select service, auth_value, auth_reason, auth_version, flags from access where client='$BUNDLE_ID'" || true
+          }
+          # Launches the app in self-check mode and waits for it to get going.
+          start_self_check() {
+            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+            xcrun simctl launch --stdout="$PWD/out/app-output.txt" --stderr="$PWD/out/app-errors.txt" \
+              "$UDID" "$BUNDLE_ID" -KleanSelfCheck YES
+            DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
+            for attempt in $(seq 1 10); do
+              [ -f "$DATA/Documents/selfcheck-progress.txt" ] && return 0
+              sleep 2
+            done
+            return 1
+          }
+          echo "permission record after simctl grant:"; show_grant
+          if ! start_self_check; then
+            # On recent iOS the simulator's pre-granted photo access does not
+            # count as "full access", and iOS asks anyway. Nobody is there to
+            # answer, so mark the record as a current full-access grant.
+            for version in 2 3 4; do
+              echo "still asking for permission; trying grant version $version"
+              xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+              sqlite3 "$TCC" "update access set auth_value=2, auth_version=$version where service='kTCCServicePhotos' and client='$BUNDLE_ID'"
+              xcrun simctl spawn "$UDID" launchctl stop com.apple.tccd 2>/dev/null || true
+              sleep 2
+              show_grant
+              start_self_check && break
+            done
+          fi
+          for attempt in $(seq 1 60); do
             [ -f "$DATA/Documents/selfcheck.json" ] && break
             sleep 2
           done
@@ -112,7 +141,7 @@ jobs:
           cp "$DATA/Documents/selfcheck-progress.txt" out/ 2>/dev/null || echo "the app never started the self-check"
           cat out/selfcheck-progress.txt 2>/dev/null || true
           cp ~/Library/Logs/DiagnosticReports/Klean* out/ 2>/dev/null || true
-          xcrun simctl spawn "$UDID" log show --last 4m --style compact \
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact \
             --predicate 'process == "Klean" OR (process == "tccd" AND eventMessage CONTAINS[c] "klean")' \
             > out/device-log.txt 2>/dev/null || true
           tail -n 20 out/app-errors.txt 2>/dev/null || true
