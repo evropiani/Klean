@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run tests
         run: swift test
+      # The macOS job builds with Xcode 26, which leaves this code out.
+      - name: Type-check the Apple Intelligence code
+        run: ./Tests/typecheck-intelligence.sh
 
   ios-build:
     name: iOS app build
@@ -79,20 +82,17 @@ jobs:
             -configuration Debug \
             -sdk iphonesimulator \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
             -quiet
-      - name: TEMP SDK declarations
-        run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          IF=$(ls "$SDK/System/Library/Frameworks/FoundationModels.framework/Modules/FoundationModels.swiftmodule/"*ios.swiftinterface | head -1)
-          wc -l "$IF"
-          grep -n -E "convenience public init|public init\(name:|public init\(root:|public init<Value>\(type:|func value<|func value\(|struct Property|public struct Response|public var content|struct PromptBuilder|buildExpression|protocol PromptRepresentable|extension Swift.String : |struct Instructions|struct Prompt |public init\(_ |enum Availability|case available|case unavailable|static let greedy|static var greedy|public static func random|struct GenerationSchema|struct DynamicGenerationSchema|struct GeneratedContent|struct GenerationOptions|final public class LanguageModelSession|final public class SystemLanguageModel|public static let \`default\`|public static var \`default\`|var availability|enum GenerationError|case [a-zA-Z]+\(FoundationModels.LanguageModelSession.GenerationError" "$IF" | cut -c1-360
+          # iOS matches a granted permission to the app by its signature,
+          # so the build has to be signed (locally, with no certificate).
+          codesign -dv build/Debug-iphonesimulator/Klean.app 2>&1 | grep -E "Identifier|Signature" || true
       - name: Boot a simulator and fill its photo library
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 Tests/simulator_check.py pick-device)
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl addmedia "$UDID" Tests/SimulatorFixtures/*
           xcrun simctl install "$UDID" build/Debug-iphonesimulator/Klean.app
           xcrun simctl privacy "$UDID" grant photos "$BUNDLE_ID"
@@ -112,7 +112,10 @@ jobs:
           cp "$DATA/Documents/selfcheck-progress.txt" out/ 2>/dev/null || echo "the app never started the self-check"
           cat out/selfcheck-progress.txt 2>/dev/null || true
           cp ~/Library/Logs/DiagnosticReports/Klean* out/ 2>/dev/null || true
-          tail -n 40 out/app-errors.txt 2>/dev/null || true
+          xcrun simctl spawn "$UDID" log show --last 4m --style compact \
+            --predicate 'process == "Klean" OR (process == "tccd" AND eventMessage CONTAINS[c] "klean")' \
+            > out/device-log.txt 2>/dev/null || true
+          tail -n 20 out/app-errors.txt 2>/dev/null || true
           cp "$DATA/Documents/selfcheck.json" out/selfcheck.json
           python3 Tests/simulator_check.py verify out/selfcheck.json
       - name: Take a picture of the other screens

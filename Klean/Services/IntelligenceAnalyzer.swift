@@ -135,7 +135,7 @@ extension IntelligenceAnalyzer {
         let question = prompt(isVideoFrame: isVideoFrame)
         // Greedy sampling: always the most likely answer, so the same
         // picture gets the same verdict every time.
-        let options = GenerationOptions(samplingMode: .greedy)
+        let options = GenerationOptions(sampling: .greedy)
 
         let content: GeneratedContent
         do {
