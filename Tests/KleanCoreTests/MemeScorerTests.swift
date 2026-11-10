@@ -53,6 +53,17 @@ final class MemeScorerTests: XCTestCase {
         XCTAssertLessThan(score, MemeScorer.uncertainThreshold)
     }
 
+    func testSavedPageOfTextIsNotAMeme() {
+        // A PNG of an article: not from a camera, but a wall of text is a
+        // document, not a meme.
+        var page = Sample.savedPost()
+        page.pixelWidth = 1000
+        page.pixelHeight = 1400
+        let article = Sample.signals(captionLines: 40, textCoverage: 0.6)
+        XCTAssertLessThan(MemeScorer.score(facts: page, signals: article), MemeScorer.memeThreshold)
+        XCTAssertEqual(Classifier.classify(Sample.record(page, article)).target, .category(.documents))
+    }
+
     func testFullResolutionJPEGWithTextIsNotAMeme() {
         // An older camera or an export that lost its metadata: still 12 MP.
         var export = Sample.forwardedPhoto()

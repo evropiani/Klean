@@ -1,1 +1,78 @@
 # Klean
+
+An iPhone app that sorts your photo and video library into albums and suggests what to delete: screenshots, memes, screen recordings and duplicates.
+
+Everything runs on the phone. Klean has no server and no account, and nothing is uploaded.
+
+## What it does
+
+**Sort into albums.** Pick a few items in the library grid, or sort everything. Klean analyses the items, then shows a plan: which albums they would go into, which of those albums already exist and which would be created. You can untick whole albums or single items before anything changes. Items are *added* to albums; nothing is moved, copied or removed from where it is.
+
+If you already have an album with a matching name (for example "Food" or "Essen" for Klean's "Food & Drink"), yours is used instead of creating a second one.
+
+**Suggest what to delete.** The Clean Up tab lists:
+
+| Group | How items are found | Ticked in advance? |
+|---|---|---|
+| Screenshots | iOS flags screenshots taken on this phone. Screenshots sent to you by others are recognised by how they look. | Your own: yes. Received ones: no. |
+| Screen Recordings | iOS flags them. | Yes |
+| Memes | Pictures that did not come from a camera and carry a caption, confirmed by Apple Intelligence when available. | Only the confident ones |
+| Duplicates | Visually identical copies, even at different sizes. The best copy is kept. | Yes |
+
+Nothing is deleted until you choose it and confirm in the dialog iOS shows. Deleted items stay in Recently Deleted for 30 days. Favorites are never suggested, and "Keep" removes an item from the suggestions for good.
+
+## How it decides
+
+Each item goes through up to three steps, and stops at the first one that settles it:
+
+1. **What the library already knows.** Screenshots, screen recordings and selfies are labelled by iOS. No analysis needed.
+2. **Apple's image analysis (Vision).** Classifies what the picture shows, finds faces and text, and fingerprints it for duplicate detection. A few hundredths of a second per item.
+3. **Apple Intelligence.** For items step 2 could not settle (is this a meme? which album?), Klean shows the picture to the on-device language model and asks. This takes seconds per item, so it only runs on the unclear ones by default, and the step can be skipped. With "File into My Own Albums" on, the model may also choose albums you created yourself.
+
+Videos are sorted by their poster frame.
+
+Results are cached, so each item is analysed once. A first scan of a large library takes a while (expect very roughly a minute per thousand items for step 2); later scans only look at new items.
+
+## Requirements
+
+- An iPhone with iOS 26 or later. Step 3 needs iOS 27 and a device that supports Apple Intelligence; without it the app works with steps 1 and 2.
+- A Mac with Xcode to install it. **Use Xcode 27 or later**: built with Xcode 26, the app works but leaves step 3 out, because that SDK cannot pass pictures to the model. Settings shows whether step 3 is included.
+
+## Installing on your iPhone
+
+1. On the Mac, clone this repository and open `Klean.xcodeproj` in Xcode.
+2. Select the **Klean** target, open **Signing & Capabilities**, and choose your Apple ID under **Team**. If Xcode reports the bundle identifier as taken, change it to something of your own.
+3. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode**, then connect it to the Mac.
+4. Choose the iPhone as the run destination and press **Run**.
+5. With a free Apple ID, the first launch is blocked until you trust yourself as a developer under **Settings → General → VPN & Device Management**.
+6. When Klean asks for photo access, choose **Full Access**. With limited access it cannot see or create albums.
+
+With a free Apple ID the app stops opening after 7 days; running it again from Xcode renews it. A paid Apple Developer membership removes that limit.
+
+## Project layout
+
+```
+Klean/
+  Core/        Sorting rules. Plain Swift, no Apple frameworks.
+  Services/    Photo library access, image analysis, Apple Intelligence, caching.
+  Views/       SwiftUI screens.
+Tests/         Unit tests for Core.
+Package.swift  Lets Core be built and tested without Xcode.
+```
+
+The rules live in `Klean/Core` and are worth knowing if you want to tune behaviour:
+
+- `LabelMap.swift` maps the image classifier's 1,303 labels to albums.
+- `MemeScorer.swift` holds the meme evidence and thresholds.
+- `Classifier.swift` combines everything into "which album, and suggest deleting or not".
+- `DuplicateFinder.swift` groups identical pictures.
+
+## Tests
+
+```
+swift test
+```
+
+runs the Core tests on macOS or Linux. They cover the sorting rules, meme scoring, duplicate detection, album matching and the choice of what to ask Apple Intelligence.
+
+The app itself has no automated tests: it needs a real photo library, and the simulator supports neither the image classifier nor Apple Intelligence.

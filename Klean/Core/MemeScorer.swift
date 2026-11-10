@@ -40,10 +40,12 @@ enum MemeScorer {
 
         // What the picture shows.
         if let signals {
-            if signals.textAnalyzed && signals.textLineCount > 0 {
-                let isCaption = signals.textLineCount <= 10 && signals.textCoverage <= 0.35
-                score += isCaption ? 0.25 : 0.05
-            }
+            // A line or two of overlaid text is the mark of a meme. A whole
+            // page of text is a document or an article, so it adds nothing.
+            let hasCaption = signals.textAnalyzed
+                && (1...10).contains(signals.textLineCount)
+                && signals.textCoverage <= 0.35
+            if hasCaption { score += 0.25 }
             if signals.labels.contains(where: { LabelMap.isGraphic($0.id) && $0.confidence >= 0.3 }) {
                 score += 0.15
             }

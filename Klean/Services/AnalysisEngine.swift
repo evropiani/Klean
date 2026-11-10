@@ -67,6 +67,7 @@ final class AnalysisEngine: ObservableObject {
     private var duplicateGroups: [DuplicateGroup] = []
     private var cancelRequested = false
     private var skipIntelligenceRequested = false
+    private var suggestionGeneration = 0
 
     init(library: PhotoLibrary, settings: AppSettings) {
         self.library = library
@@ -120,9 +121,14 @@ final class AnalysisEngine: ObservableObject {
 
     /// Analyses the given items, skipping any already done. Returns when the
     /// work is finished, cancelled, or (for the Apple Intelligence step)
-    /// skipped.
+    /// skipped. If another analysis is running, this one starts after it.
     func analyze(ids: [String]) async {
-        guard !isRunning else { return }
+        // One analysis at a time: wait for a running one, which may well be
+        // covering the same items.
+        while isRunning {
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+        }
         cancelRequested = false
         skipIntelligenceRequested = false
         progress = Progress(phase: .preparing)
@@ -298,9 +304,14 @@ final class AnalysisEngine: ObservableObject {
         }.value
     }
 
-    /// How many of the given items have not been analysed yet.
-    func pendingCount(in ids: [String]) -> Int {
-        ids.reduce(0) { $0 + (records[$1] == nil ? 1 : 0) }
+    /// What analysis found for an item, or nil if it has not been analysed.
+    func record(for id: String) -> AnalysisRecord? {
+        records[id]
+    }
+
+    /// Where the rules put an item, or nil if it has not been analysed.
+    func classification(for id: String) -> Classification? {
+        records[id].map { Classifier.classify($0, options: settings.classifierOptions) }
     }
 
     /// A short description of why an item was classified the way it was.
@@ -318,13 +329,19 @@ final class AnalysisEngine: ObservableObject {
     /// Rebuilds the deletion suggestions from the library and the analysis
     /// results.
     func refreshSuggestions() async {
+        suggestionGeneration += 1
+        let generation = suggestionGeneration
         let snapshot = records
         let kept = keptIDs
         let options = settings.classifierOptions
         let duplicates = duplicateGroups
-        suggestions = await Task.detached(priority: .userInitiated) { () -> [CleanupGroup] in
+        let groups = await Task.detached(priority: .userInitiated) { () -> [CleanupGroup] in
             AnalysisWorker.buildSuggestions(records: snapshot, kept: kept, options: options, duplicates: duplicates)
         }.value
+        // A newer refresh started while this one was working; let it win.
+        if generation == suggestionGeneration {
+            suggestions = groups
+        }
     }
 
     /// Marks items as ones to keep, so they are not suggested again.

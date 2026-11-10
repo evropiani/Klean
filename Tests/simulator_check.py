@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Helpers for the simulator check in CI.
+
+pick-device   Reads `xcrun simctl list devices available -j` on stdin and
+              prints the identifier of an iPhone on the newest iOS runtime.
+verify FILE   Reads the report the app wrote in self-check mode and fails if
+              the app did not sort the test library the way it should.
+
+The test library is the simulator's stock photos plus the four pictures in
+Tests/SimulatorFixtures. The pictures are recognised by their pixel size,
+because the simulator renames files as it imports them.
+"""
+
+import json
+import sys
+
+
+def pick_device():
+    devices = json.load(sys.stdin)["devices"]
+
+    def version(runtime):
+        # "com.apple.CoreSimulator.SimRuntime.iOS-26-5" -> (26, 5)
+        return tuple(int(part) for part in runtime.rsplit("iOS-", 1)[1].split("-"))
+
+    runtimes = sorted((r for r in devices if "SimRuntime.iOS-" in r and devices[r]), key=version)
+    if not runtimes:
+        sys.exit("no iOS simulator runtime with devices")
+    iphones = [d for d in devices[runtimes[-1]] if d["name"].startswith("iPhone")]
+    if not iphones:
+        sys.exit("no iPhone simulator on " + runtimes[-1])
+    preferred = [d for d in iphones if "Pro Max" in d["name"]] or iphones
+    print(preferred[0]["udid"])
+
+
+def verify(path):
+    report = json.load(open(path))
+    print(json.dumps({k: v for k, v in report.items() if k != "items"}, indent=2))
+
+    by_size = {}
+    for item in report["items"]:
+        facts = (item.get("record") or {}).get("f") or {}
+        by_size[(facts.get("pixelWidth"), facts.get("pixelHeight"))] = item
+        signals = (item.get("record") or {}).get("s") or {}
+        print(
+            "%-22s %5sx%-5s album=%-12s delete=%-10s ticked=%-5s meme=%.2f text=%s lines=%s faces=%s labels=%s"
+            % (
+                item.get("filename"),
+                facts.get("pixelWidth"),
+                facts.get("pixelHeight"),
+                item.get("album"),
+                item.get("suggestedForDeletion"),
+                item.get("preselected"),
+                item.get("memeScore") or 0,
+                signals.get("ta"),
+                signals.get("tl"),
+                signals.get("fc"),
+                [label["i"] for label in signals.get("l", [])],
+            )
+        )
+
+    problems = []
+
+    def expect(condition, message):
+        if not condition:
+            problems.append(message)
+
+    expect(report["itemCount"] >= 4, "the library should hold at least the four test pictures")
+    expect(report["analysedCount"] == report["itemCount"], "every item should have been analysed")
+    expect(not report["failedAlbums"], "no album should have failed: %s" % report["failedAlbums"])
+
+    meme = by_size.get((640, 520))
+    expect(meme is not None, "the meme picture should be in the library")
+    if meme:
+        expect(meme["album"] == "Memes", "the meme should be filed under Memes, got %s" % meme["album"])
+        expect(meme["suggestedForDeletion"] == "meme", "the meme should be suggested for deletion")
+
+    letter = by_size.get((1000, 1400))
+    expect(letter is not None, "the letter picture should be in the library")
+    if letter:
+        expect(letter["suggestedForDeletion"] is None, "the letter must not be suggested for deletion")
+        expect(letter["album"] == "Documents", "the letter should be filed under Documents, got %s" % letter["album"])
+
+    for size in [(1600, 1200), (800, 600)]:
+        photo = by_size.get(size)
+        expect(photo is not None, "the %sx%s lake picture should be in the library" % size)
+        if photo:
+            expect(photo["suggestedForDeletion"] is None, "a lake picture is not junk")
+
+    suggestions = {group["reason"]: group for group in report["suggestions"]}
+    expect(suggestions["meme"]["itemCount"] == 1, "exactly one meme should be suggested")
+    expect(suggestions["duplicate"]["itemCount"] == 1, "exactly one duplicate should be suggested")
+    small = by_size.get((800, 600))
+    if small and suggestions["duplicate"]["itemCount"] == 1:
+        expect(
+            suggestions["duplicate"]["filenames"] == [small.get("filename")],
+            "the smaller lake copy should be the duplicate, the larger one is kept",
+        )
+
+    albums = report["albumsAfterwards"]
+    expect(albums.get("Memes") == 1, "the Memes album should exist and hold one item: %s" % albums)
+    expect(albums.get("Documents") == 1, "the Documents album should exist and hold one item: %s" % albums)
+    expect(report["albumsCreated"] >= 2, "the missing albums should have been created")
+
+    if problems:
+        print("\nFAILED:")
+        for problem in problems:
+            print(" -", problem)
+        sys.exit(1)
+    print("\nAll checks passed.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "pick-device":
+        pick_device()
+    elif len(sys.argv) == 3 and sys.argv[1] == "verify":
+        verify(sys.argv[2])
+    else:
+        sys.exit(__doc__)

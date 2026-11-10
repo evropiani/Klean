@@ -25,20 +25,35 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    enum Screen: String {
+        case library
+        case cleanup
+        case settings
+    }
+
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var engine: AnalysisEngine
+    @State private var tab = MainTabs.initialTab
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             LibraryView()
                 .tabItem { Label("Library", systemImage: "photo.on.rectangle") }
+                .tag(Screen.library)
             CleanupView()
                 .tabItem { Label("Clean Up", systemImage: "sparkles") }
+                .tag(Screen.cleanup)
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(Screen.settings)
         }
         .task {
             await engine.load()
+            #if DEBUG
+            if SelfCheck.isRequested {
+                await SelfCheck.run(library: library, engine: engine)
+            }
+            #endif
         }
         .task(id: library.changeCount) {
             // Let a burst of library changes settle before recalculating.
@@ -47,6 +62,19 @@ struct MainTabs: View {
                 await engine.refreshSuggestions()
             }
         }
+    }
+}
+
+extension MainTabs {
+    /// Debug builds can open on a given tab (`-KleanTab cleanup`), which the
+    /// simulator check uses to take a picture of each screen.
+    private static var initialTab: Screen {
+        #if DEBUG
+        if let name = UserDefaults.standard.string(forKey: "KleanTab"), let tab = Screen(rawValue: name) {
+            return tab
+        }
+        #endif
+        return .library
     }
 }
 
