@@ -59,11 +59,13 @@ enum Sample {
         )
     }
 
-    /// Analysis results with the given labels and a short overlaid caption.
+    /// Analysis results with the given labels and text. Text is as tall as a
+    /// meme caption unless `lineHeight` says otherwise.
     static func signals(
         labels: [(String, Double)] = [],
         captionLines: Int = 0,
         textCoverage: Double = 0,
+        lineHeight: Double = 0.09,
         faces: Int = 0,
         faceArea: Double = 0,
         hash: ImageHash? = nil
@@ -74,6 +76,7 @@ enum Sample {
             textLineCount: captionLines,
             textCharacterCount: captionLines * 24,
             textCoverage: textCoverage,
+            textMaxLineHeight: captionLines > 0 ? lineHeight : 0,
             faceCount: faces,
             largestFaceArea: faceArea,
             hash: hash

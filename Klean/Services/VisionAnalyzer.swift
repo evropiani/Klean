@@ -44,6 +44,7 @@ enum VisionAnalyzer {
                 var lines = 0
                 var characters = 0
                 var coverage = 0.0
+                var tallest = 0.0
                 for observation in observations {
                     guard let candidate = observation.topCandidates(1).first else { continue }
                     let string = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -52,10 +53,12 @@ enum VisionAnalyzer {
                     lines += 1
                     characters += string.count
                     coverage += Double(observation.boundingBox.width * observation.boundingBox.height)
+                    tallest = max(tallest, Double(observation.boundingBox.height))
                 }
                 signals.textLineCount = lines
                 signals.textCharacterCount = characters
                 signals.textCoverage = min(1, coverage)
+                signals.textMaxLineHeight = min(1, tallest)
             }
         }
 

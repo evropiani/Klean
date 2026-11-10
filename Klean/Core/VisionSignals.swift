@@ -22,6 +22,9 @@ struct VisionSignals: Codable, Equatable, Sendable {
     var textCharacterCount = 0
     /// Fraction of the image area covered by text (0…1).
     var textCoverage: Double = 0
+    /// Height of the tallest line of text as a fraction of the image height
+    /// (0…1). Meme captions are big; the print on a page is small.
+    var textMaxLineHeight: Double = 0
     var faceCount = 0
     /// Area of the biggest face as a fraction of the image (0…1).
     var largestFaceArea: Double = 0
@@ -33,6 +36,7 @@ struct VisionSignals: Codable, Equatable, Sendable {
         case textLineCount = "tl"
         case textCharacterCount = "tc"
         case textCoverage = "tv"
+        case textMaxLineHeight = "th"
         case faceCount = "fc"
         case largestFaceArea = "fa"
         case hash = "h"

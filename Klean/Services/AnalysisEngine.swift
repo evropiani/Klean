@@ -393,15 +393,20 @@ enum AnalysisWorker {
         // iOS has already said what these are; no need to look at them.
         if facts.isScreenshot || facts.isScreenRecording { return record }
 
+        // Reading text is the slowest step and only matters for pictures
+        // that might be memes or documents saved from elsewhere. Those are
+        // loaded larger, because small print is unreadable in a thumbnail and
+        // a page of text would then pass for a picture with a short caption.
+        let readsText = facts.kind == .photo && !facts.isCameraMade
         // No picture on the device right now (it lives only in iCloud):
         // leave the item for a later scan instead of recording a blank.
-        guard let image = ImageLoader.analysisImage(for: asset), let cgImage = image.cgImage else { return nil }
+        guard let image = ImageLoader.analysisImage(for: asset, maxPixel: readsText ? 1280 : 512),
+              let cgImage = image.cgImage
+        else { return nil }
         record.signals = VisionAnalyzer.analyze(
             cgImage,
             orientation: CGImagePropertyOrientation(image.imageOrientation),
-            // Reading text is the slowest step and only matters for pictures
-            // that might be memes or documents saved from elsewhere.
-            includeText: facts.kind == .photo && !facts.isCameraMade
+            includeText: readsText
         )
         return record
     }

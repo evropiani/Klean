@@ -64,6 +64,23 @@ final class MemeScorerTests: XCTestCase {
         XCTAssertEqual(Classifier.classify(Sample.record(page, article)).target, .category(.documents))
     }
 
+    func testHeadingInSmallPrintIsNotACaption() {
+        // What the simulator check caught: a saved letter whose body text was
+        // too small to read, leaving three short lines that looked like a
+        // caption. Print that small is not a meme caption.
+        var page = Sample.savedPost()
+        page.pixelWidth = 1000
+        page.pixelHeight = 1400
+        let heading = Sample.signals(captionLines: 3, textCoverage: 0.017, lineHeight: 0.02)
+        let score = MemeScorer.score(facts: page, signals: heading)
+        XCTAssertLessThan(score, MemeScorer.memeThreshold)
+        XCTAssertNil(Classifier.classify(Sample.record(page, heading)).cleanup)
+
+        // The same picture with a real caption is still a meme.
+        let caption = Sample.signals(captionLines: 3, textCoverage: 0.1, lineHeight: 0.09)
+        XCTAssertGreaterThanOrEqual(MemeScorer.score(facts: page, signals: caption), MemeScorer.confidentThreshold)
+    }
+
     func testFullResolutionJPEGWithTextIsNotAMeme() {
         // An older camera or an export that lost its metadata: still 12 MP.
         var export = Sample.forwardedPhoto()

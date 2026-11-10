@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Helpers for the simulator check in CI.
 
+Note: the app's report leaves out fields that have no value, so a missing
+"album" or "suggestedForDeletion" means "none".
+
 pick-device   Reads `xcrun simctl list devices available -j` on stdin and
               prints the identifier of an iPhone on the newest iOS runtime.
 verify FILE   Reads the report the app wrote in self-check mode and fails if
@@ -71,20 +74,20 @@ def verify(path):
     meme = by_size.get((640, 520))
     expect(meme is not None, "the meme picture should be in the library")
     if meme:
-        expect(meme["album"] == "Memes", "the meme should be filed under Memes, got %s" % meme["album"])
-        expect(meme["suggestedForDeletion"] == "meme", "the meme should be suggested for deletion")
+        expect(meme.get("album") == "Memes", "the meme should be filed under Memes, got %s" % meme.get("album"))
+        expect(meme.get("suggestedForDeletion") == "meme", "the meme should be suggested for deletion")
 
     letter = by_size.get((1000, 1400))
     expect(letter is not None, "the letter picture should be in the library")
     if letter:
-        expect(letter["suggestedForDeletion"] is None, "the letter must not be suggested for deletion")
-        expect(letter["album"] == "Documents", "the letter should be filed under Documents, got %s" % letter["album"])
+        expect(letter.get("suggestedForDeletion") is None, "the letter must not be suggested for deletion")
+        expect(letter.get("album") == "Documents", "the letter should be filed under Documents, got %s" % letter.get("album"))
 
     for size in [(1600, 1200), (800, 600)]:
         photo = by_size.get(size)
         expect(photo is not None, "the %sx%s lake picture should be in the library" % size)
         if photo:
-            expect(photo["suggestedForDeletion"] is None, "a lake picture is not junk")
+            expect(photo.get("suggestedForDeletion") is None, "a lake picture is not junk")
 
     suggestions = {group["reason"]: group for group in report["suggestions"]}
     expect(suggestions["meme"]["itemCount"] == 1, "exactly one meme should be suggested")

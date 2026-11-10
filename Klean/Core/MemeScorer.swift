@@ -15,6 +15,9 @@ enum MemeScorer {
     static let confidentThreshold = 0.75
     /// Scores from here up to `confidentThreshold` are worth a second opinion.
     static let uncertainThreshold = 0.3
+    /// Text has to be at least this tall, as a fraction of the picture's
+    /// height, to count as a caption rather than print.
+    static let captionLineHeight = 0.03
 
     static func score(facts: AssetFacts, signals: VisionSignals?) -> Double {
         // Things a meme never is.
@@ -40,11 +43,14 @@ enum MemeScorer {
 
         // What the picture shows.
         if let signals {
-            // A line or two of overlaid text is the mark of a meme. A whole
-            // page of text is a document or an article, so it adds nothing.
+            // A few lines of large overlaid text are the mark of a meme. A
+            // page of text is a document or an article, and so is a picture
+            // where only a heading in small print could be read, so neither
+            // adds anything.
             let hasCaption = signals.textAnalyzed
                 && (1...10).contains(signals.textLineCount)
                 && signals.textCoverage <= 0.35
+                && signals.textMaxLineHeight >= captionLineHeight
             if hasCaption { score += 0.25 }
             if signals.labels.contains(where: { LabelMap.isGraphic($0.id) && $0.confidence >= 0.3 }) {
                 score += 0.15
