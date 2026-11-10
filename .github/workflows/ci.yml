@@ -13,6 +13,8 @@ concurrency:
 jobs:
   core-tests:
     name: Sorting logic tests
+    # A run started by hand is for the simulator check only.
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     container: swift:6.2
     timeout-minutes: 15
@@ -23,6 +25,7 @@ jobs:
 
   ios-build:
     name: iOS app build
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -78,6 +81,12 @@ jobs:
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
+      - name: TEMP SDK declarations
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          IF=$(ls "$SDK/System/Library/Frameworks/FoundationModels.framework/Modules/FoundationModels.swiftmodule/"*ios.swiftinterface | head -1)
+          wc -l "$IF"
+          grep -n -E "convenience public init|public init\(name:|public init\(root:|public init<Value>\(type:|func value<|func value\(|struct Property|public struct Response|public var content|struct PromptBuilder|buildExpression|protocol PromptRepresentable|extension Swift.String : |struct Instructions|struct Prompt |public init\(_ |enum Availability|case available|case unavailable|static let greedy|static var greedy|public static func random|struct GenerationSchema|struct DynamicGenerationSchema|struct GeneratedContent|struct GenerationOptions|final public class LanguageModelSession|final public class SystemLanguageModel|public static let \`default\`|public static var \`default\`|var availability|enum GenerationError|case [a-zA-Z]+\(FoundationModels.LanguageModelSession.GenerationError" "$IF" | cut -c1-360
       - name: Boot a simulator and fill its photo library
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 Tests/simulator_check.py pick-device)
@@ -91,13 +100,19 @@ jobs:
       - name: Let the app sort the library on its own
         run: |
           mkdir -p out
-          xcrun simctl launch "$UDID" "$BUNDLE_ID" -KleanSelfCheck YES
+          xcrun simctl launch --stdout="$PWD/out/app-output.txt" --stderr="$PWD/out/app-errors.txt" \
+            "$UDID" "$BUNDLE_ID" -KleanSelfCheck YES
           DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 90); do
             [ -f "$DATA/Documents/selfcheck.json" ] && break
             sleep 2
           done
           xcrun simctl io "$UDID" screenshot out/library.png
+          # Whatever happened, keep the evidence.
+          cp "$DATA/Documents/selfcheck-progress.txt" out/ 2>/dev/null || echo "the app never started the self-check"
+          cat out/selfcheck-progress.txt 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/Klean* out/ 2>/dev/null || true
+          tail -n 40 out/app-errors.txt 2>/dev/null || true
           cp "$DATA/Documents/selfcheck.json" out/selfcheck.json
           python3 Tests/simulator_check.py verify out/selfcheck.json
       - name: Take a picture of the other screens

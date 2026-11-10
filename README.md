@@ -75,4 +75,8 @@ swift test
 
 runs the Core tests on macOS or Linux. They cover the sorting rules, meme scoring, duplicate detection, album matching and the choice of what to ask Apple Intelligence.
 
-The app itself has no automated tests: it needs a real photo library, and the simulator supports neither the image classifier nor Apple Intelligence.
+GitHub Actions runs these tests and builds the app on every push.
+
+There is also a **Simulator check**, started by hand from the Actions tab (it uses several macOS minutes). It fills a simulator's library with the four pictures in `Tests/SimulatorFixtures`, launches the app in a self-check mode that sorts the library with nobody touching it, and verifies the result: the meme is filed and suggested for deletion, the letter goes to Documents, the smaller copy of the duplicated photo is the one suggested, and the missing albums are created. It also saves a picture of each screen.
+
+The simulator supports neither the image classifier nor Apple Intelligence, so what the app makes of real photos (pets, food, people and so on) and step 3 can only be tried on an iPhone.

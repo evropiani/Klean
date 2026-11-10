@@ -21,6 +21,16 @@ struct RootView: View {
             // The person may have just changed the permission in Settings.
             if phase == .active { library.refreshStatus() }
         }
+        #if DEBUG
+        .task {
+            // The self-check runs with nobody there to tap "Allow". The
+            // simulator grants access beforehand, but iOS only reports that
+            // once the app has asked.
+            if SelfCheck.isRequested && library.status == .notDetermined {
+                await library.requestAccess()
+            }
+        }
+        #endif
     }
 }
 

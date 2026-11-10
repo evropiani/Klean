@@ -52,11 +52,25 @@ enum SelfCheck {
         var suggestions: [Suggestion]
     }
 
+    /// Notes how far the run has got, so a run that stalls can be diagnosed.
+    private static func note(_ stage: String) {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let url = documents.appendingPathComponent("selfcheck-progress.txt")
+        let line = "\(Date().formatted(date: .omitted, time: .standard)) \(stage)\n"
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        try? (existing + line).write(to: url, atomically: true, encoding: .utf8)
+    }
+
     static func run(library: PhotoLibrary, engine: AnalysisEngine) async {
+        note("started")
         let ids = await library.identifiersOfShownItems()
+        note("library has \(ids.count) items")
         await engine.analyze(ids: ids)
+        note("analysed \(engine.analyzedCount) items")
         let plan = await engine.plan(for: ids)
+        note("planned \(plan.albums.count) albums, \(plan.unsortedIDs.count) unsorted")
         let result = await library.apply(plan.albums) { _, _ in }
+        note("added \(result.addedItems) items, created \(result.albumsCreated) albums")
         await engine.refreshSuggestions()
 
         func name(_ id: String) -> String {
@@ -115,6 +129,7 @@ enum SelfCheck {
               let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         else { return }
         try? data.write(to: documents.appendingPathComponent("selfcheck.json"), options: .atomic)
+        note("report written")
     }
 }
 #endif
