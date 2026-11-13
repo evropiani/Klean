@@ -112,6 +112,7 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 Tests/simulator_check.py pick-device)
           echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$UDID"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           xcrun simctl addmedia "$UDID" Tests/SimulatorFixtures/*
@@ -135,7 +136,8 @@ jobs:
             sleep 2
           done
           sleep 2
-          xcrun simctl io "$UDID" screenshot out/library.png
+          # A picture is nice to have; the report below is what counts.
+          xcrun simctl io "$UDID" screenshot out/library.png || echo "no picture of the library screen"
           # Whatever happened, keep the evidence.
           cp "$DATA/Documents/selfcheck-progress.txt" out/ 2>/dev/null \
             || echo "The app never started the self-check. If out/library.png shows a permission prompt, the grant above did not apply."
@@ -151,7 +153,7 @@ jobs:
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
             xcrun simctl launch "$UDID" "$BUNDLE_ID" -KleanTab "$screen"
             sleep 8
-            xcrun simctl io "$UDID" screenshot "out/$screen.png"
+            xcrun simctl io "$UDID" screenshot "out/$screen.png" || echo "no picture of the $screen screen"
           done
       - name: Keep the report and the pictures
         if: always()

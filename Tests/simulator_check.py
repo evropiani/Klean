@@ -29,13 +29,20 @@ def pick_device():
         numbers = re.match(r"((?:\d+-?)+)", runtime.rsplit("iOS-", 1)[1]).group(1)
         return tuple(int(part) for part in numbers.strip("-").split("-"))
 
-    runtimes = sorted((r for r in devices if "SimRuntime.iOS-" in r and devices[r]), key=version)
+    runtimes = [r for r in devices if "SimRuntime.iOS-" in r and devices[r]]
     if not runtimes:
         sys.exit("no iOS simulator runtime with devices")
-    iphones = [d for d in devices[runtimes[-1]] if d["name"].startswith("iPhone")]
+    newest = max(version(r) for r in runtimes)
+    # Several runtimes can share the newest version: the general one, and
+    # ones made for a single new device model. Prefer the general one.
+    candidates = sorted((r for r in runtimes if version(r) == newest), key=len)
+    iphones = [d for r in candidates for d in devices[r] if d["name"].startswith("iPhone")]
     if not iphones:
-        sys.exit("no iPhone simulator on " + runtimes[-1])
-    preferred = [d for d in iphones if "Pro Max" in d["name"]] or iphones
+        sys.exit("no iPhone simulator on iOS %s" % ".".join(map(str, newest)))
+    # A Pro Max if there is one; never a folding model, whose two screens
+    # confuse the screenshot command.
+    plain = [d for d in iphones if not re.search(r"Duo|Fold", d["name"])] or iphones
+    preferred = [d for d in plain if "Pro Max" in d["name"]] or plain
     print(preferred[0]["udid"])
 
 
