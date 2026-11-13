@@ -27,10 +27,21 @@ jobs:
         run: ./Tests/typecheck-intelligence.sh
 
   ios-build:
-    name: iOS app build
+    name: iOS app build (${{ matrix.xcode }})
     if: github.event_name != 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Xcode 27 is the one that matters: only its SDK can compile the
+          # Apple Intelligence step. Xcode 26 is kept to make sure the app
+          # still builds without that step.
+          - xcode: Xcode 27
+            runner: xcode-27
+          - xcode: Xcode 26
+            runner: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Select the newest Xcode
@@ -38,6 +49,7 @@ jobs:
           NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
           sudo xcode-select -s "$NEWEST"
           xcodebuild -version
+          swift --version
       - name: Build for the iOS Simulator
         run: |
           set -o pipefail
@@ -53,7 +65,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
+          name: build-log-${{ matrix.runner }}
           path: build.log
           retention-days: 7
 

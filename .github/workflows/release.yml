@@ -1,0 +1,104 @@
+name: Release
+
+# Builds Klean for iPhone, packs it as an .ipa and publishes a GitHub release.
+# Started by hand from the Actions tab with the version number to publish.
+#
+# The .ipa is NOT signed. Signing needs an Apple developer certificate, which
+# this repository does not hold. An iPhone will not install an unsigned app
+# directly: it has to be signed first, for instance by a sideloading tool that
+# signs it with your own Apple ID.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, for example 0.1.0"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    name: Build and publish the .ipa
+    # Xcode 27, so the Apple Intelligence step is included.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version
+          echo "XCODE=$(xcodebuild -version | head -1)" >> "$GITHUB_ENV"
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Klean.xcodeproj \
+            -target Klean \
+            -configuration Release \
+            -sdk iphoneos \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build.log | grep -E "(error|warning):|BUILD (SUCCEEDED|FAILED)|^\*\*" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Pack the .ipa
+        run: |
+          APP=build/Release-iphoneos/Klean.app
+          # An .ipa is a zip with the app inside a folder named Payload.
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry "Klean-$VERSION-unsigned.ipa" Payload
+          ls -l "Klean-$VERSION-unsigned.ipa"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleIdentifier" -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          lipo -archs "$APP/Klean"
+          # Whether the Apple Intelligence step made it into this build.
+          if otool -L "$APP/Klean" | grep -q FoundationModels; then
+            echo "INTELLIGENCE=included" >> "$GITHUB_ENV"
+          else
+            echo "INTELLIGENCE=not included (this Xcode cannot compile it)" >> "$GITHUB_ENV"
+          fi
+      - name: Write the release notes
+        run: |
+          cat > notes.md <<NOTES
+          Klean $VERSION for iPhone (iOS 26 or later).
+
+          **This .ipa is not signed, so an iPhone will not install it as it is.** It has to be signed with your own Apple ID first. The usual ways:
+
+          - A sideloading tool on a computer, which signs the .ipa with your Apple ID and installs it. With a free Apple ID the app stops opening after 7 days and has to be installed again.
+          - Or skip the .ipa: open \`Klean.xcodeproj\` in Xcode on a Mac and run it on your iPhone (steps in the README).
+
+          Built with $XCODE. Apple Intelligence step: $INTELLIGENCE.
+
+          This build has run in the iOS simulator but **has not been tried on a real iPhone yet**. See "What has and has not been tried" in the README.
+          NOTES
+          cat notes.md
+      - name: Keep the .ipa with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: |
+            Klean-*.ipa
+            build.log
+          retention-days: 14
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          if [ "${{ inputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
+          gh release create "v$VERSION" "Klean-$VERSION-unsigned.ipa" \
+            --target "$GITHUB_SHA" \
+            --title "Klean $VERSION" \
+            --notes-file notes.md \
+            $flags
