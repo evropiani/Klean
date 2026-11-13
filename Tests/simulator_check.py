@@ -15,6 +15,7 @@ because the simulator renames files as it imports them.
 """
 
 import json
+import re
 import sys
 
 
@@ -22,8 +23,11 @@ def pick_device():
     devices = json.load(sys.stdin)["devices"]
 
     def version(runtime):
-        # "com.apple.CoreSimulator.SimRuntime.iOS-26-5" -> (26, 5)
-        return tuple(int(part) for part in runtime.rsplit("iOS-", 1)[1].split("-"))
+        # "com.apple.CoreSimulator.SimRuntime.iOS-26-5" -> (26, 5). Some
+        # runtime names carry more after the numbers (a device model, for
+        # instance), which is ignored.
+        numbers = re.match(r"((?:\d+-?)+)", runtime.rsplit("iOS-", 1)[1]).group(1)
+        return tuple(int(part) for part in numbers.strip("-").split("-"))
 
     runtimes = sorted((r for r in devices if "SimRuntime.iOS-" in r and devices[r]), key=version)
     if not runtimes:
