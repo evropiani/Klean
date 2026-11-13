@@ -83,7 +83,8 @@ jobs:
   simulator-check:
     name: Simulator check
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    # Xcode 27 and its iOS 27 simulator: the same toolchain the release uses.
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       BUNDLE_ID: com.evropiani.klean
