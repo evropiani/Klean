@@ -70,11 +70,12 @@ enum IntelligenceAnalyzer {
     }
 }
 
-// The model accepts pictures starting with the iOS 27 SDK. Core AI is a
-// framework that first shipped in that SDK, so being able to import it tells
-// us the picture APIs below exist. With an older Xcode this whole block is
+// The model accepts pictures starting with the iOS 27 SDK, which comes with
+// Xcode 27. There is no direct way to ask "which SDK is this?", so the check
+// is on the Swift compiler instead: Xcode 27 ships Swift 6.4, and Xcode always
+// pairs a compiler with its own SDK. With an older Xcode this whole block is
 // skipped and the app reports that the feature is not included.
-#if canImport(FoundationModels) && canImport(CoreAI)
+#if canImport(FoundationModels) && compiler(>=6.4)
 import FoundationModels
 
 extension IntelligenceAnalyzer {

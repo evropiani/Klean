@@ -22,9 +22,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run tests
         run: swift test
-      # The macOS job builds with Xcode 26, which leaves this code out.
-      - name: Type-check the Apple Intelligence code
-        run: ./Tests/typecheck-intelligence.sh
 
   ios-build:
     name: iOS app build (${{ matrix.xcode }})
@@ -66,7 +63,7 @@ jobs:
       - name: Check the Apple Intelligence step is included
         if: matrix.runner == 'xcode-27'
         run: |
-          if otool -L build/Debug-iphonesimulator/Klean.app/Klean* | grep -q FoundationModels; then
+          if otool -L build/Debug-iphonesimulator/Klean.app/Klean* | grep FoundationModels; then
             echo "Included."
           else
             echo "::error::The Xcode 27 build does not include the Apple Intelligence step."

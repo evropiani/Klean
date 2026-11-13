@@ -36,7 +36,7 @@ Results are cached, so each item is analysed once. A first scan of a large libra
 ## Requirements
 
 - An iPhone with iOS 26 or later. Step 3 needs iOS 27 and a device that supports Apple Intelligence; without it the app works with steps 1 and 2.
-- A Mac with Xcode to install it. **Use Xcode 27 or later**: built with Xcode 26, the app works but leaves step 3 out, because that SDK cannot pass pictures to the model. Settings shows whether step 3 is included.
+- To install it: either a Mac with Xcode, or the unsigned `.ipa` from this repository's Releases page together with a tool that signs and installs it (see below). On a Mac, **use Xcode 27 or later**: built with Xcode 26, the app works but leaves step 3 out, because that SDK cannot pass pictures to the model. Settings shows whether step 3 is included.
 
 ## Installing on your iPhone
 
@@ -49,6 +49,12 @@ Results are cached, so each item is analysed once. A first scan of a large libra
 
 With a free Apple ID the app stops opening after 7 days; running it again from Xcode renews it. A paid Apple Developer membership removes that limit.
 
+### Without a Mac: the .ipa
+
+The Releases page has an `.ipa` built by GitHub Actions with Xcode 27. It is **not signed**, because signing needs an Apple developer certificate that this repository does not hold, and an iPhone refuses to install an unsigned app. A sideloading tool on a Windows or Mac computer can sign it with your own Apple ID and install it; the same 7-day limit applies with a free Apple ID.
+
+To publish a new one, run the **Release** workflow from the Actions tab and give it a version number.
+
 ## Project layout
 
 ```
@@ -57,7 +63,7 @@ Klean/
   Services/    Photo library access, image analysis, Apple Intelligence, caching.
   Views/       SwiftUI screens.
   Support/     A debug-only self-check used by the simulator test.
-Tests/         Unit tests for Core, and helpers for the checks below.
+Tests/         Unit tests for Core, and helpers for the simulator check.
 Package.swift  Lets Core be built and tested without Xcode.
 ```
 
@@ -78,7 +84,7 @@ runs the Core tests on macOS or Linux. They cover the sorting rules, meme scorin
 
 GitHub Actions runs these tests and builds the app on every push.
 
-GitHub's build machines only have Xcode 26, which leaves step 3 out of the build. So that this code is still checked, `Tests/typecheck-intelligence.sh` compiles it against stand-in declarations of Apple's API (in `Tests/IntelligenceStubs`). This catches mistakes in Klean's own code, but it is not a build against Apple's real iOS 27 SDK; only Xcode 27 does that.
+The app is built twice: with Xcode 27, whose SDK is the only one that can compile step 3, and with Xcode 26, to make sure it still builds without that step. The Xcode 27 build fails if step 3 did not make it into the app.
 
 There is also a **Simulator check**, started by hand from the Actions tab (it uses several macOS minutes). It fills a simulator's library with the four pictures in `Tests/SimulatorFixtures`, launches the app in a self-check mode that sorts the library with nobody touching it, and verifies the result: the meme is filed and suggested for deletion, the letter goes to Documents, the smaller copy of the duplicated photo is the one suggested, and the missing albums are created. It also saves a picture of each screen.
 
@@ -87,8 +93,8 @@ There is also a **Simulator check**, started by hand from the Actions tab (it us
 | | Status |
 |---|---|
 | Sorting rules | Covered by the unit tests. |
-| App builds | Yes, with Xcode 26.6. Not yet built with Xcode 27. |
+| App builds | Yes, with Xcode 27.2 and with Xcode 26.6. |
 | App runs: reads the library, finds the meme and the duplicate, files the letter, creates albums | Yes, in the simulator check. |
 | Albums chosen by what a photo shows (pets, food, people and so on) | Not tried. The simulator's image classifier returns the same placeholder labels for every picture, so this needs a real iPhone. |
-| Step 3, Apple Intelligence | Not run. The simulator has no Apple Intelligence, and the code has only been type-checked against stand-ins. |
+| Step 3, Apple Intelligence | Compiles against Apple's iOS 27 SDK, but has never run: the simulator has no Apple Intelligence, so this needs a real iPhone. |
 | Deleting | Not exercised automatically, because iOS's confirmation dialog needs a person. |
