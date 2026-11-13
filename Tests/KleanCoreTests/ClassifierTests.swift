@@ -138,6 +138,24 @@ final class ClassifierTests: XCTestCase {
         XCTAssertNil(result.cleanup)
     }
 
+    func testSavedLetterWithNormalMarginsIsADocument() {
+        // The numbers the simulator measured for the test letter: 18 lines
+        // and 990 characters, but text on only 17% of the page.
+        var page = Sample.savedPost()
+        page.pixelWidth = 1000
+        page.pixelHeight = 1400
+        let letter = Sample.signals(captionLines: 18, characters: 990, textCoverage: 0.17, lineHeight: 0.025)
+        let result = classify(page, letter)
+        XCTAssertEqual(result.target, .category(.documents))
+        XCTAssertNil(result.cleanup)
+    }
+
+    func testAFewWordsOfTextDoNotMakeADocument() {
+        // A saved picture with a street sign and a shop name in it.
+        let result = classify(Sample.forwardedPhoto(), Sample.signals(captionLines: 9, characters: 60, textCoverage: 0.05, lineHeight: 0.02))
+        XCTAssertNil(result.target)
+    }
+
     func testVideoIsSortedByItsPosterFrame() {
         let result = classify(Sample.video(), Sample.signals(labels: [("cat", 0.9)]))
         XCTAssertEqual(result.target, .category(.pets))

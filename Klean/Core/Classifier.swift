@@ -44,6 +44,10 @@ enum Classifier {
     /// How sure the image classifier must be that a saved picture is a
     /// capture of a screen before it is treated as a received screenshot.
     static let receivedScreenshotThreshold = 0.85
+    /// A picture with at least this many lines and characters of text is a
+    /// page of writing.
+    static let documentLineCount = 8
+    static let documentCharacterCount = 200
 
     struct Options: Sendable {
         var enabledCategories: Set<AlbumCategory> = Set(AlbumCategory.allCases)
@@ -166,8 +170,12 @@ enum Classifier {
             scores[.people] = max(scores[.people] ?? 0, fromFaces)
         }
 
-        // A page of text is a document even without a label saying so.
-        if signals.textAnalyzed && signals.textLineCount >= 8 && signals.textCoverage >= 0.2 {
+        // A page of text is a document even without a label saying so. Going
+        // by the amount of text rather than the area it covers, because a
+        // letter with normal margins has text on well under a fifth of it.
+        if signals.textAnalyzed
+            && signals.textLineCount >= documentLineCount
+            && signals.textCharacterCount >= documentCharacterCount {
             scores[.documents] = max(scores[.documents] ?? 0, 0.7)
         }
 

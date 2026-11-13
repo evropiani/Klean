@@ -64,6 +64,7 @@ enum Sample {
     static func signals(
         labels: [(String, Double)] = [],
         captionLines: Int = 0,
+        characters: Int? = nil,
         textCoverage: Double = 0,
         lineHeight: Double = 0.09,
         faces: Int = 0,
@@ -74,7 +75,7 @@ enum Sample {
             labels: labels.map { LabelScore(id: $0.0, confidence: $0.1) },
             textAnalyzed: true,
             textLineCount: captionLines,
-            textCharacterCount: captionLines * 24,
+            textCharacterCount: characters ?? captionLines * 12,
             textCoverage: textCoverage,
             textMaxLineHeight: captionLines > 0 ? lineHeight : 0,
             faceCount: faces,
