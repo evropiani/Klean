@@ -31,7 +31,7 @@ Each item goes through up to three steps, and stops at the first one that settle
 
 Videos are sorted by their poster frame.
 
-Results are cached, so each item is analysed once. A first scan of a large library takes a while (expect very roughly a minute per thousand items for step 2); later scans only look at new items.
+Results are cached, so each item is analysed once. A first scan of a large library takes a while; later scans only look at new items. In the simulator step 2 ran at about three items a second. It has not been timed on an iPhone yet.
 
 ## Requirements
 
@@ -82,4 +82,13 @@ GitHub's build machines only have Xcode 26, which leaves step 3 out of the build
 
 There is also a **Simulator check**, started by hand from the Actions tab (it uses several macOS minutes). It fills a simulator's library with the four pictures in `Tests/SimulatorFixtures`, launches the app in a self-check mode that sorts the library with nobody touching it, and verifies the result: the meme is filed and suggested for deletion, the letter goes to Documents, the smaller copy of the duplicated photo is the one suggested, and the missing albums are created. It also saves a picture of each screen.
 
-The simulator supports neither the image classifier nor Apple Intelligence, so what the app makes of real photos (pets, food, people and so on) and step 3 can only be tried on an iPhone.
+### What has and has not been tried
+
+| | Status |
+|---|---|
+| Sorting rules | Covered by the unit tests. |
+| App builds | Yes, with Xcode 26.6. Not yet built with Xcode 27. |
+| App runs: reads the library, finds the meme and the duplicate, files the letter, creates albums | Yes, in the simulator check. |
+| Albums chosen by what a photo shows (pets, food, people and so on) | Not tried. The simulator's image classifier returns the same placeholder labels for every picture, so this needs a real iPhone. |
+| Step 3, Apple Intelligence | Not run. The simulator has no Apple Intelligence, and the code has only been type-checked against stand-ins. |
+| Deleting | Not exercised automatically, because iOS's confirmation dialog needs a person. |
