@@ -61,6 +61,17 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build.log | grep -E "(error|warning):|BUILD (SUCCEEDED|FAILED)|^\*\*" || true
           grep -q "BUILD SUCCEEDED" build.log
+      # A build that quietly left the Apple Intelligence step out would still
+      # succeed, so check that the app really links Apple's framework for it.
+      - name: Check the Apple Intelligence step is included
+        if: matrix.runner == 'xcode-27'
+        run: |
+          if otool -L build/Debug-iphonesimulator/Klean.app/Klean* | grep -q FoundationModels; then
+            echo "Included."
+          else
+            echo "::error::The Xcode 27 build does not include the Apple Intelligence step."
+            exit 1
+          fi
       - name: Keep the full build log
         if: always()
         uses: actions/upload-artifact@v4
