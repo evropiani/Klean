@@ -146,6 +146,8 @@ struct LoopingVideoView: View {
 @MainActor
 final class LoopingPlayback: ObservableObject {
     let player = AVPlayer()
+    /// How many times the video has started over.
+    private(set) var loops = 0
     private var loopObserver: NSObjectProtocol?
 
     func start(_ asset: PHAsset) async {
@@ -157,9 +159,13 @@ final class LoopingPlayback: ObservableObject {
             forName: AVPlayerItem.didPlayToEndTimeNotification,
             object: item,
             queue: .main
-        ) { [weak player] _ in
-            player?.seek(to: .zero)
-            player?.play()
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.loops += 1
+                self.player.seek(to: .zero)
+                self.player.play()
+            }
         }
         player.play()
     }

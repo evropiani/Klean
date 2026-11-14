@@ -63,6 +63,8 @@ enum SelfCheck {
             /// Where playback was after waiting longer than the clip lasts.
             /// Past zero and short of the end means it played and looped.
             var positionAfterWait: Double
+            /// How many times it started over while the check waited.
+            var loops: Int
         }
         var video: VideoCheck?
 
@@ -138,11 +140,14 @@ enum SelfCheck {
             let playback = LoopingPlayback()
             await playback.start(asset)
             let loaded = playback.player.currentItem != nil
-            try? await Task.sleep(for: .seconds(asset.duration + 1))
+            try? await Task.sleep(for: .seconds(asset.duration * 2 + 1))
             let position = playback.player.currentTime().seconds
+            let loops = playback.loops
             playback.stop()
-            video = Report.VideoCheck(filename: name(videoID), duration: asset.duration, loaded: loaded, positionAfterWait: position)
-            note("video loaded \(loaded), at \(position)s after waiting")
+            video = Report.VideoCheck(
+                filename: name(videoID), duration: asset.duration, loaded: loaded, positionAfterWait: position, loops: loops
+            )
+            note("video loaded \(loaded), looped \(loops) times, at \(position)s after waiting")
         }
 
         // Album ideas, with a stand-in that proposes one album for the most

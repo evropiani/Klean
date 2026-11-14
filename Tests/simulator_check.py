@@ -141,6 +141,7 @@ def verify(path):
         position, duration = video.get("positionAfterWait", 0), video.get("duration", 0)
         expect(position > 0.2, "the video should play: it was at %.2fs" % position)
         expect(position < duration - 0.05, "the video should loop: after waiting past its end it was at %.2fs of %.2fs" % (position, duration))
+        expect(video.get("loops", 0) >= 1, "the video should have started over at least once, not %s" % video.get("loops"))
 
     # Album ideas, with a stand-in for the language model that names one
     # album for the most common label.
