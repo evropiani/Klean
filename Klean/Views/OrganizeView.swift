@@ -19,10 +19,16 @@ struct OrganizeView: View {
 
     @State private var stage: Stage = .analyzing
     @State private var plan = OrganizePlan()
+    /// New albums Apple Intelligence suggested for these items.
+    @State private var ideas: [AlbumIdea] = []
     /// Albums the person unticked, by `PlannedAlbum.id`.
     @State private var excludedAlbums: Set<String> = []
-    /// Individual items the person unticked inside an album.
-    @State private var excludedItems: Set<String> = []
+    /// Ideas the person ticked, by `AlbumIdea.id`. Ideas start unticked:
+    /// no album is made that the person did not choose.
+    @State private var includedIdeas: Set<String> = []
+    /// Items the person unticked inside an album or idea, by row key. Kept
+    /// per row, because an item can be headed for more than one album.
+    @State private var excludedItems: [String: Set<String>] = [:]
     @State private var applyDone = 0
     @State private var applyTotal = 0
     @State private var result = PhotoLibrary.ApplyResult()
@@ -58,6 +64,7 @@ struct OrganizeView: View {
         .task {
             await engine.analyze(ids: ids)
             plan = await engine.plan(for: ids)
+            ideas = await engine.albumIdeas(for: ids)
             stage = .review
         }
     }
@@ -85,13 +92,15 @@ struct OrganizeView: View {
 
     private var reviewView: some View {
         List {
-            if plan.albums.isEmpty {
+            if plan.albums.isEmpty && ideas.isEmpty {
                 ContentUnavailableView(
                     "Nothing to Sort",
                     systemImage: "questionmark.folder",
                     description: Text("Klean could not tell which album \(ids.count == 1 ? "this item belongs" : "these items belong") in, so \(ids.count == 1 ? "it was" : "they were") left alone.")
                 )
-            } else {
+            }
+
+            if !plan.albums.isEmpty {
                 Section {
                     ForEach(plan.albums) { album in
                         albumRow(album)
@@ -103,7 +112,19 @@ struct OrganizeView: View {
                 }
             }
 
-            if !plan.unsortedIDs.isEmpty {
+            if !ideas.isEmpty {
+                Section {
+                    ForEach(ideas) { idea in
+                        ideaRow(idea)
+                    }
+                } header: {
+                    Label("New Album Ideas", systemImage: "sparkles")
+                } footer: {
+                    Text("Apple Intelligence grouped what your photos show into albums Klean does not have yet. Tick an idea to create it when you tap Add. A photo can be in an idea and in one of the albums above.")
+                }
+            }
+
+            if !leftUnsorted.isEmpty {
                 Section {
                     unsortedLink
                 } footer: {
@@ -112,7 +133,7 @@ struct OrganizeView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if !plan.albums.isEmpty {
+            if !plan.albums.isEmpty || !ideas.isEmpty {
                 let chosen = chosenAlbums
                 let itemCount = chosen.reduce(0) { $0 + $1.assetIDs.count }
                 Button {
@@ -132,41 +153,89 @@ struct OrganizeView: View {
     }
 
     private func albumRow(_ album: PlannedAlbum) -> some View {
-        let isIncluded = !excludedAlbums.contains(album.id)
-        let included = album.assetIDs.filter { !excludedItems.contains($0) }.count
+        row(
+            key: album.id,
+            title: album.title,
+            subtitle: album.isNew ? "New album" : "Existing album",
+            subtitleIsAccent: album.isNew,
+            symbol: album.category?.symbolName ?? "rectangle.stack",
+            ids: album.assetIDs,
+            isIncluded: !excludedAlbums.contains(album.id)
+        ) {
+            if excludedAlbums.contains(album.id) {
+                excludedAlbums.remove(album.id)
+            } else {
+                excludedAlbums.insert(album.id)
+            }
+        }
+    }
+
+    private func ideaRow(_ idea: AlbumIdea) -> some View {
+        row(
+            key: ideaKey(idea),
+            title: idea.title,
+            subtitle: "New album idea",
+            subtitleIsAccent: true,
+            symbol: "sparkles",
+            ids: idea.assetIDs,
+            isIncluded: includedIdeas.contains(idea.id)
+        ) {
+            if includedIdeas.contains(idea.id) {
+                includedIdeas.remove(idea.id)
+            } else {
+                includedIdeas.insert(idea.id)
+            }
+        }
+    }
+
+    private func ideaKey(_ idea: AlbumIdea) -> String { "idea:" + idea.id }
+
+    private func row(
+        key: String,
+        title: String,
+        subtitle: String,
+        subtitleIsAccent: Bool,
+        symbol: String,
+        ids: [String],
+        isIncluded: Bool,
+        toggle: @escaping () -> Void
+    ) -> some View {
+        let excluded = excludedItems[key] ?? []
+        let included = ids.filter { !excluded.contains($0) }.count
         return HStack(spacing: 12) {
-            Button {
-                if isIncluded {
-                    excludedAlbums.insert(album.id)
-                } else {
-                    excludedAlbums.remove(album.id)
-                }
-            } label: {
+            Button(action: toggle) {
                 Image(systemName: isIncluded ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(isIncluded ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(isIncluded ? "Skip \(album.title)" : "Include \(album.title)")
+            .accessibilityLabel(isIncluded ? "Skip \(title)" : "Include \(title)")
 
             NavigationLink {
-                PlannedAlbumView(album: album, excludedItems: $excludedItems)
+                PlannedAlbumView(
+                    title: title,
+                    ids: ids,
+                    excludedItems: Binding(
+                        get: { excludedItems[key] ?? [] },
+                        set: { excludedItems[key] = $0 }
+                    )
+                )
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: album.category?.symbolName ?? "rectangle.stack")
+                    Image(systemName: symbol)
                         .foregroundStyle(.tint)
                         .frame(width: 26)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(album.title)
-                        Text(album.isNew ? "New album" : "Existing album")
+                        Text(title)
+                        Text(subtitle)
                             .font(.caption)
-                            .foregroundStyle(album.isNew ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(subtitleIsAccent ? Color.accentColor : Color.secondary)
                     }
                     Spacer()
-                    Text(included == album.assetIDs.count
-                        ? album.assetIDs.count.formatted()
-                        : "\(included.formatted()) of \(album.assetIDs.count.formatted())")
+                    Text(included == ids.count
+                        ? ids.count.formatted()
+                        : "\(included.formatted()) of \(ids.count.formatted())")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -202,11 +271,11 @@ struct OrganizeView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer()
-            if !plan.unsortedIDs.isEmpty {
+            if !leftUnsorted.isEmpty {
                 NavigationLink {
                     unsortedList
                 } label: {
-                    Text("Go Through \(Format.count(plan.unsortedIDs.count, "Unsorted Item"))")
+                    Text("Go Through \(Format.count(leftUnsorted.count, "Unsorted Item"))")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -255,13 +324,13 @@ struct OrganizeView: View {
         NavigationLink {
             unsortedList
         } label: {
-            Label("\(Format.count(plan.unsortedIDs.count, "item")) left unsorted", systemImage: "questionmark.circle")
+            Label("\(Format.count(leftUnsorted.count, "item")) left unsorted", systemImage: "questionmark.circle")
         }
     }
 
     /// The items this sort could not place, to delete or keep by hand.
     private var unsortedList: some View {
-        UnsortedItemsView(ids: plan.unsortedIDs, title: "Left Unsorted") { handled in
+        UnsortedItemsView(ids: leftUnsorted, title: "Left Unsorted") { handled in
             let gone = Set(handled)
             plan.unsortedIDs.removeAll { gone.contains($0) }
         }
@@ -271,12 +340,26 @@ struct OrganizeView: View {
 
     /// The plan as the person left it: unticked albums and items removed.
     private var chosenAlbums: [PlannedAlbum] {
-        plan.albums.compactMap { album in
+        let albums = plan.albums.compactMap { album -> PlannedAlbum? in
             guard !excludedAlbums.contains(album.id) else { return nil }
+            let excluded = excludedItems[album.id] ?? []
             var copy = album
-            copy.assetIDs = album.assetIDs.filter { !excludedItems.contains($0) }
+            copy.assetIDs = album.assetIDs.filter { !excluded.contains($0) }
             return copy.assetIDs.isEmpty ? nil : copy
         }
+        let fromIdeas = ideas.compactMap { idea -> PlannedAlbum? in
+            guard includedIdeas.contains(idea.id) else { return nil }
+            let excluded = excludedItems[ideaKey(idea)] ?? []
+            let ids = idea.assetIDs.filter { !excluded.contains($0) }
+            return ids.isEmpty ? nil : PlannedAlbum(title: idea.title, existingAlbumID: nil, category: nil, assetIDs: ids)
+        }
+        return albums + fromIdeas
+    }
+
+    /// Items no ticked album or idea takes.
+    private var leftUnsorted: [String] {
+        let taken = Set(chosenAlbums.flatMap(\.assetIDs))
+        return plan.unsortedIDs.filter { !taken.contains($0) }
     }
 
     private func apply(_ albums: [PlannedAlbum]) {
@@ -295,12 +378,12 @@ struct OrganizeView: View {
 
 /// The items headed for one album, where single items can be unticked.
 private struct PlannedAlbumView: View {
-    let album: PlannedAlbum
+    let title: String
+    let ids: [String]
     @Binding var excludedItems: Set<String>
     @EnvironmentObject private var engine: AnalysisEngine
 
     var body: some View {
-        let ids = album.assetIDs
         let included = Binding<Set<String>>(
             get: { Set(ids).subtracting(excludedItems) },
             set: { newValue in
@@ -309,7 +392,7 @@ private struct PlannedAlbumView: View {
             }
         )
         SelectableAssetGrid(ids: ids, selection: included, note: { engine.note(for: $0) })
-            .navigationTitle(album.title)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 Text("Ticked items go into this album. Untick any that do not belong. Press and hold an item for a closer look.")

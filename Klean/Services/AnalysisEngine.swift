@@ -28,6 +28,7 @@ final class AnalysisEngine: ObservableObject {
         case preparing
         case analyzing
         case askingIntelligence
+        case suggestingAlbums
         case finishing
     }
 
@@ -305,6 +306,38 @@ final class AnalysisEngine: ObservableObject {
             }
             return OrganizePlanner.plan(items: items, existingAlbums: albums)
         }.value
+    }
+
+    /// Something that turns label counts into album proposals. Normally the
+    /// on-device language model; the self-check passes a stand-in.
+    typealias AlbumProposer = @Sendable (_ labels: [AlbumIdeas.LabelCount], _ avoid: [String]) async -> [AlbumProposal]
+
+    /// New albums Apple Intelligence suggests for the given items, beyond
+    /// Klean's built-in ones and the person's own. Empty when the feature is
+    /// off, Apple Intelligence cannot be used, or nothing convincing came up.
+    func albumIdeas(for ids: [String], proposer: AlbumProposer? = nil) async -> [AlbumIdea] {
+        let ask: AlbumProposer
+        if let proposer {
+            ask = proposer
+        } else {
+            guard settings.suggestNewAlbums, IntelligenceAnalyzer.availability.isAvailable else { return [] }
+            ask = { labels, avoid in await IntelligenceAnalyzer.proposeAlbums(labels: labels, avoid: avoid) }
+        }
+
+        // Extra copies of duplicates are suggested for deletion, so they do
+        // not belong in a new album either.
+        let extras = Set(duplicateGroups.flatMap(\.extras))
+        let candidates = AlbumIdeas.candidates(ids.compactMap { records[$0] }, excluded: extras, options: settings.classifierOptions)
+        let labels = AlbumIdeas.labelCounts(candidates)
+        guard !labels.isEmpty else { return [] }
+
+        let previous = progress
+        progress = Progress(phase: .suggestingAlbums)
+        defer { progress = previous.phase == .idle ? Progress() : previous }
+
+        let albums = library.albums
+        let proposals = await ask(labels, AlbumIdeas.takenTitles(existingAlbums: albums))
+        return AlbumIdeas.ideas(from: proposals, candidates: candidates, existingAlbums: albums)
     }
 
     /// What analysis found for an item, or nil if it has not been analysed.

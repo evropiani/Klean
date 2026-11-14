@@ -1,3 +1,4 @@
+import AVFoundation
 import Photos
 import SwiftUI
 
@@ -102,6 +103,11 @@ struct AssetPreview: View {
                 } else {
                     ProgressView()
                 }
+                if asset.mediaType == .video {
+                    // Plays over the still, which stays visible until the
+                    // first frame is ready.
+                    LoopingVideoView(asset: asset)
+                }
             }
             .frame(width: 340, height: height)
             if let note {
@@ -114,6 +120,93 @@ struct AssetPreview: View {
         }
         .task {
             image = await ImageLoader.preview(for: asset, pixelSize: CGSize(width: 1024, height: 1024))
+        }
+    }
+}
+
+/// Plays a library video in a loop, the way the Photos app does when a video
+/// is pressed and held. Sound follows the ring/silent switch and does not
+/// stop music that is already playing.
+struct LoopingVideoView: View {
+    let asset: PHAsset
+    @StateObject private var playback = LoopingPlayback()
+
+    var body: some View {
+        PlayerLayerView(player: playback.player)
+            .task(id: asset.localIdentifier) {
+                await playback.start(asset)
+            }
+            .onDisappear {
+                playback.stop()
+            }
+            .accessibilityLabel("Video playing")
+    }
+}
+
+@MainActor
+final class LoopingPlayback: ObservableObject {
+    let player = AVPlayer()
+    private var loopObserver: NSObjectProtocol?
+
+    func start(_ asset: PHAsset) async {
+        guard let item = await ImageLoader.playerItem(for: asset), !Task.isCancelled else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        player.replaceCurrentItem(with: item)
+        player.actionAtItemEnd = .none
+        loopObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { [weak player] _ in
+            player?.seek(to: .zero)
+            player?.play()
+        }
+        player.play()
+    }
+
+    func stop() {
+        player.pause()
+        if let loopObserver {
+            NotificationCenter.default.removeObserver(loopObserver)
+        }
+        loopObserver = nil
+        player.replaceCurrentItem(with: nil)
+    }
+}
+
+/// Shows an `AVPlayer`'s picture with no controls. Stays transparent until
+/// the first frame can be shown, so nothing flashes black.
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerUIView {
+        let view = PlayerUIView()
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: PlayerUIView, context: Context) {
+        view.playerLayer.player = player
+    }
+
+    final class PlayerUIView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        private var readyObservation: NSKeyValueObservation?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            playerLayer.videoGravity = .resizeAspect
+            alpha = 0
+            readyObservation = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+                let ready = layer.isReadyForDisplay
+                DispatchQueue.main.async { self?.alpha = ready ? 1 : 0 }
+            }
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) is not used")
         }
     }
 }
@@ -223,6 +316,7 @@ struct AnalysisProgressView: View {
         case .idle, .preparing: return "Getting ready…"
         case .analyzing: return "Looking at your photos and videos"
         case .askingIntelligence: return "Asking Apple Intelligence about unclear items"
+        case .suggestingAlbums: return "Thinking of new albums with Apple Intelligence"
         case .finishing: return "Finishing up…"
         }
     }

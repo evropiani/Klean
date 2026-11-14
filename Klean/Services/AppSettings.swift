@@ -6,6 +6,7 @@ final class AppSettings: ObservableObject {
     private enum Key {
         static let intelligenceMode = "intelligenceMode"
         static let matchExistingAlbums = "matchExistingAlbums"
+        static let suggestNewAlbums = "suggestNewAlbums"
         static let disabledCategories = "disabledCategories"
     }
 
@@ -22,6 +23,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(matchExistingAlbums, forKey: Key.matchExistingAlbums) }
     }
 
+    /// Whether Apple Intelligence may come up with new albums when sorting.
+    @Published var suggestNewAlbums: Bool {
+        didSet { defaults.set(suggestNewAlbums, forKey: Key.suggestNewAlbums) }
+    }
+
     /// Built-in albums the person does not want.
     @Published var disabledCategories: Set<AlbumCategory> {
         didSet { defaults.set(disabledCategories.map(\.rawValue).sorted(), forKey: Key.disabledCategories) }
@@ -31,6 +37,7 @@ final class AppSettings: ObservableObject {
         let defaults = UserDefaults.standard
         intelligenceMode = defaults.string(forKey: Key.intelligenceMode).flatMap(IntelligenceMode.init(rawValue:)) ?? .smart
         matchExistingAlbums = defaults.object(forKey: Key.matchExistingAlbums) as? Bool ?? true
+        suggestNewAlbums = defaults.object(forKey: Key.suggestNewAlbums) as? Bool ?? true
         let disabled = defaults.stringArray(forKey: Key.disabledCategories) ?? []
         disabledCategories = Set(disabled.compactMap(AlbumCategory.init(rawValue:)))
     }

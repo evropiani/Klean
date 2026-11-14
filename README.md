@@ -10,6 +10,10 @@ Everything runs on the phone. Klean has no server and no account, and nothing is
 
 If you already have an album with a matching name (for example "Food" or "Essen" for Klean's "Food & Drink"), yours is used instead of creating a second one.
 
+**New album ideas.** With Apple Intelligence, the sort plan also offers albums Klean doesn't have built in, such as "Game Night" for photos of chess and board games, or "Music" for guitars and pianos. They start unticked; tick the ones you want and they are created with the rest. The model is only told which things your photos show and how often (labels from step 2), never the photos themselves, and it can only group those things. Klean drops any name that matches a built-in album or one of yours, and any idea with fewer than three photos. Turn it off in Settings → Suggest New Albums.
+
+**Preview.** Press and hold any photo or video for a larger look; videos play in a loop. Sound follows the ring/silent switch and doesn't stop music that is playing.
+
 **Suggest what to delete.** The Clean Up tab lists:
 
 | Group | How items are found | Ticked in advance? |
@@ -104,5 +108,7 @@ There is also a **Simulator check**, started by hand from the Actions tab (it us
 | App runs: reads the library, finds the meme and the duplicate, files the letter, creates albums | Yes, in the simulator check. |
 | Albums chosen by what a photo shows (pets, food, people and so on) | Not tried. The simulator's image classifier returns the same placeholder labels for every picture, so this needs a real iPhone. |
 | Step 3, Apple Intelligence | Compiles against Apple's iOS 27 SDK, but has never run: the simulator has no Apple Intelligence, so this needs a real iPhone. |
+| New album ideas | Checking and filling the ideas, and creating the album, tested in the simulator check with a stand-in for the model. The model's own suggestions need a real iPhone. |
+| Video preview | The player loads, plays and loops the test clip in the simulator check. The long-press gesture itself is not automated. |
 | Unsorted list and Keep | Yes, in the simulator check: the right items are listed, and keeping one takes it off the list. |
 | Deleting | Not exercised automatically, because iOS's confirmation dialog needs a person. |

@@ -1,3 +1,4 @@
+import AVFoundation
 import Photos
 import UIKit
 
@@ -47,6 +48,29 @@ enum ImageLoader {
             latest = image
         }
         return latest
+    }
+
+    /// A playable version of a video, downloading it from iCloud if needed.
+    /// Returns nil if it cannot be loaded, or if the caller stops waiting.
+    static func playerItem(for asset: PHAsset) async -> AVPlayerItem? {
+        let request = Box<PHImageRequestID?>(nil)
+        let item = Box<AVPlayerItem?>(nil)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let options = PHVideoRequestOptions()
+                options.isNetworkAccessAllowed = true
+                options.deliveryMode = .automatic
+                request.value = PHImageManager.default().requestPlayerItem(forVideo: asset, options: options) { result, _ in
+                    item.value = result
+                    continuation.resume()
+                }
+            }
+            return Task.isCancelled ? nil : item.value
+        } onCancel: {
+            if let id = request.value {
+                PHImageManager.default().cancelImageRequest(id)
+            }
+        }
     }
 
     /// The picture used for analysis: up to `maxPixel` on its long side, or

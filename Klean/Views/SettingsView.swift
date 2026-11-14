@@ -19,6 +19,8 @@ struct SettingsView: View {
                     .disabled(!availability.isAvailable)
                     Toggle("File into My Own Albums", isOn: $settings.matchExistingAlbums)
                         .disabled(!availability.isAvailable || settings.intelligenceMode == .off)
+                    Toggle("Suggest New Albums", isOn: $settings.suggestNewAlbums)
+                        .disabled(!availability.isAvailable)
                 } header: {
                     Text("Apple Intelligence")
                 } footer: {
@@ -96,6 +98,9 @@ struct SettingsView: View {
         case .thorough:
             modeText = "Klean asks the on-device model about every item. Best results, but it takes a few seconds per item."
         }
-        return availability.explanation + " " + modeText
+        let ideasText = settings.suggestNewAlbums
+            ? " When you sort, it also suggests new albums for what your photos show, beyond Klean's own albums and yours. You choose which to create."
+            : ""
+        return availability.explanation + " " + modeText + ideasText
     }
 }

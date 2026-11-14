@@ -55,6 +55,26 @@ enum SelfCheck {
         /// The item the check kept from that list, and the list afterwards.
         var keptFromUnsorted: String?
         var unsortedAfterKeep: [String]
+
+        struct VideoCheck: Encodable {
+            var filename: String?
+            var duration: Double
+            var loaded: Bool
+            /// Where playback was after waiting longer than the clip lasts.
+            /// Past zero and short of the end means it played and looped.
+            var positionAfterWait: Double
+        }
+        var video: VideoCheck?
+
+        struct IdeaEntry: Encodable {
+            var title: String
+            var labels: [String]
+            var filenames: [String]
+        }
+        /// Ideas made with a stand-in for the language model, which the
+        /// simulator does not have, and the album created from the first.
+        var ideas: [IdeaEntry]
+        var ideaAlbumAdded: Int
     }
 
     /// Notes how far the run has got, so a run that stalls can be diagnosed.
@@ -111,6 +131,33 @@ enum SelfCheck {
         let unsortedAfterKeep = engine.unsortedIDs.map(name)
         note("unsorted \(unsorted.count), after keeping one \(unsortedAfterKeep.count)")
 
+        // The long-press preview's player, on the first video.
+        var video: Report.VideoCheck?
+        if let videoID = ids.first(where: { engine.record(for: $0)?.facts.kind == .video }),
+           let asset = PhotoLibrary.assets(withIdentifiers: [videoID]).first {
+            let playback = LoopingPlayback()
+            await playback.start(asset)
+            let loaded = playback.player.currentItem != nil
+            try? await Task.sleep(for: .seconds(asset.duration + 1))
+            let position = playback.player.currentTime().seconds
+            playback.stop()
+            video = Report.VideoCheck(filename: name(videoID), duration: asset.duration, loaded: loaded, positionAfterWait: position)
+            note("video loaded \(loaded), at \(position)s after waiting")
+        }
+
+        // Album ideas, with a stand-in that proposes one album for the most
+        // common label. Everything after the model is the real thing.
+        let ideas = await engine.albumIdeas(for: ids) { labels, _ in
+            guard let top = labels.first else { return [] }
+            return [AlbumProposal(title: "Klean Test Ideas", labels: [top.label])]
+        }
+        var ideaAlbumAdded = 0
+        if let idea = ideas.first {
+            let planned = PlannedAlbum(title: idea.title, existingAlbumID: nil, category: nil, assetIDs: idea.assetIDs)
+            ideaAlbumAdded = await library.apply([planned]) { _, _ in }.addedItems
+        }
+        note("ideas \(ideas.count), added \(ideaAlbumAdded) to the first")
+
         var albumCounts: [String: Int] = [:]
         PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
             .enumerateObjects { collection, _, _ in
@@ -139,7 +186,10 @@ enum SelfCheck {
             },
             unsorted: unsorted,
             keptFromUnsorted: keptFromUnsorted,
-            unsortedAfterKeep: unsortedAfterKeep
+            unsortedAfterKeep: unsortedAfterKeep,
+            video: video,
+            ideas: ideas.map { Report.IdeaEntry(title: $0.title, labels: $0.labels, filenames: $0.assetIDs.map(name)) },
+            ideaAlbumAdded: ideaAlbumAdded
         )
 
         let encoder = JSONEncoder()

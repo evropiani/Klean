@@ -132,6 +132,31 @@ def verify(path):
             "keeping an item should take exactly that item off the Unsorted list",
         )
 
+    # The long-press preview's player, on the 2-second test clip.
+    video = report.get("video")
+    print("\nvideo:", video)
+    expect(video is not None, "the test clip should be in the library and be checked")
+    if video:
+        expect(video.get("loaded"), "the preview should load the video")
+        position, duration = video.get("positionAfterWait", 0), video.get("duration", 0)
+        expect(position > 0.2, "the video should play: it was at %.2fs" % position)
+        expect(position < duration - 0.05, "the video should loop: after waiting past its end it was at %.2fs of %.2fs" % (position, duration))
+
+    # Album ideas, with a stand-in for the language model that names one
+    # album for the most common label.
+    ideas = report.get("ideas", [])
+    print("ideas:", ideas, "| added to the first:", report.get("ideaAlbumAdded"))
+    expect(len(ideas) == 1, "the stand-in proposal should become exactly one idea")
+    if ideas:
+        names = ideas[0]["filenames"]
+        if original:
+            expect(original.get("filename") in names, "the original lake picture should be in the idea")
+        for item, what in [(meme, "meme"), (copy, "extra lake copy")]:
+            if item:
+                expect(item.get("filename") not in names, "the %s is suggested for deletion, so it must not be put in a new album" % what)
+        expect(report.get("ideaAlbumAdded") == len(names), "every picture of the idea should have been added to its album")
+        expect(report["albumsAfterwards"].get(ideas[0]["title"]) == len(names), "the idea's album should exist and hold its pictures")
+
     albums = report["albumsAfterwards"]
     expect(albums.get("Memes") == 1, "the Memes album should exist and hold one item: %s" % albums)
     expect(albums.get("Documents") == 1, "the Documents album should exist and hold one item: %s" % albums)

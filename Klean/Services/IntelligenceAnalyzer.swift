@@ -163,6 +163,95 @@ extension IntelligenceAnalyzer {
             album: albumText == none ? nil : albumText
         )
     }
+
+    /// Asks the model to group what the pictures show into new albums.
+    ///
+    /// The model is given label names with how many pictures show each, and
+    /// the album names that already exist. Its answer is constrained to a
+    /// fixed shape whose label choices are exactly the labels it was given,
+    /// so it cannot invent labels. The caller checks the names.
+    static func proposeAlbums(labels: [AlbumIdeas.LabelCount], avoid: [String]) async -> [AlbumProposal] {
+        guard #available(iOS 27.0, *), availability.isAvailable, !labels.isEmpty else { return [] }
+
+        // Labels as words ("sunset_sunrise" becomes "sunset sunrise"), and
+        // the way back.
+        var labelForText: [String: String] = [:]
+        var texts: [String] = []
+        var lines: [String] = []
+        for item in labels {
+            let text = item.label.replacingOccurrences(of: "_", with: " ")
+            guard labelForText[text] == nil else { continue }
+            labelForText[text] = item.label
+            texts.append(text)
+            lines.append("\(text) (\(item.count))")
+        }
+
+        let thing = DynamicGenerationSchema(name: "Thing", anyOf: texts)
+        let album = DynamicGenerationSchema(
+            name: "Album",
+            properties: [
+                DynamicGenerationSchema.Property(
+                    name: "name",
+                    description: "A short album name of one to three words",
+                    schema: DynamicGenerationSchema(type: String.self)
+                ),
+                DynamicGenerationSchema.Property(
+                    name: "things",
+                    description: "The things from the list that belong in this album",
+                    schema: DynamicGenerationSchema(arrayOf: thing, minimumElements: 1, maximumElements: 8)
+                ),
+            ]
+        )
+        let root = DynamicGenerationSchema(
+            name: "AlbumIdeas",
+            properties: [
+                DynamicGenerationSchema.Property(
+                    name: "albums",
+                    schema: DynamicGenerationSchema(arrayOf: album, minimumElements: 1, maximumElements: AlbumIdeas.maximumIdeas)
+                ),
+            ]
+        )
+
+        let question = """
+            A person's photo library has pictures of these things. The number of pictures is in brackets.
+            \(lines.joined(separator: "\n"))
+
+            Suggest up to \(AlbumIdeas.maximumIdeas) new photo albums. Each album collects pictures of related things \
+            from the list. Give each album a short, natural name of one to three words, the kind of name a person \
+            would give an album in the Photos app, such as "Game Night" or "Music". Do not use any of these names, \
+            because albums with them already exist: \(avoid.joined(separator: ", ")).
+            """
+
+        do {
+            let schema = try GenerationSchema(root: root, dependencies: [])
+            let session = LanguageModelSession(instructions: "You help a person organise their photo library into albums.")
+            let response = try await session.respond(schema: schema, options: GenerationOptions(samplingMode: .greedy)) {
+                question
+            }
+            return proposals(in: response.content, labelForText: labelForText)
+        } catch {
+            // No ideas is an acceptable outcome: the sort goes ahead without.
+            return []
+        }
+    }
+
+    /// Reads the albums out of the model's answer.
+    private static func proposals(in content: GeneratedContent, labelForText: [String: String]) -> [AlbumProposal] {
+        guard case .structure(let root, _) = content.kind,
+              case .array(let albums)? = root["albums"]?.kind
+        else { return [] }
+        return albums.compactMap { album -> AlbumProposal? in
+            guard case .structure(let properties, _) = album.kind,
+                  case .string(let name)? = properties["name"]?.kind,
+                  case .array(let things)? = properties["things"]?.kind
+            else { return nil }
+            let labels = things.compactMap { thing -> String? in
+                guard case .string(let text) = thing.kind else { return nil }
+                return labelForText[text]
+            }
+            return AlbumProposal(title: name, labels: labels)
+        }
+    }
 }
 
 #else
@@ -177,6 +266,10 @@ extension IntelligenceAnalyzer {
         albums: [String]
     ) async throws -> IntelligenceVerdict {
         throw IntelligenceError.unavailable
+    }
+
+    static func proposeAlbums(labels: [AlbumIdeas.LabelCount], avoid: [String]) async -> [AlbumProposal] {
+        []
     }
 }
 
