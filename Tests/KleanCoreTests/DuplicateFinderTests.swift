@@ -93,6 +93,32 @@ final class DuplicateFinderTests: XCTestCase {
         XCTAssertEqual(groups, [])
     }
 
+    func testKeepingTheBestCopyStillSuggestsTheExtras() {
+        // What the simulator check caught: keeping the original from the
+        // Unsorted list made its extra copy vanish from Duplicates.
+        let records = [
+            "original": Sample.record(Sample.cameraPhoto("original")),
+            "copy": Sample.record(Sample.forwardedPhoto("copy")),
+        ]
+        let groups = [DuplicateGroup(keep: "original", extras: ["copy"])]
+        let suggested = DuplicateFinder.extrasToSuggest(in: groups, kept: ["original"], records: records)
+        XCTAssertEqual(suggested.map(\.id), ["copy"])
+    }
+
+    func testKeptAndFavouriteExtrasAreNotSuggested() {
+        var favourite = Sample.forwardedPhoto("favourite")
+        favourite.isFavorite = true
+        let records = [
+            "original": Sample.record(Sample.cameraPhoto("original")),
+            "kept": Sample.record(Sample.forwardedPhoto("kept")),
+            "favourite": Sample.record(favourite),
+            "plain": Sample.record(Sample.forwardedPhoto("plain")),
+        ]
+        let groups = [DuplicateGroup(keep: "original", extras: ["kept", "favourite", "plain"])]
+        let suggested = DuplicateFinder.extrasToSuggest(in: groups, kept: ["kept"], records: records)
+        XCTAssertEqual(suggested.map(\.id), ["plain"])
+    }
+
     func testHandlesALargeLibraryQuickly() {
         // 20,000 distinct pictures plus 50 planted duplicate pairs.
         var candidates = (UInt64(0)..<20_000).map { candidate(Sample.cameraPhoto("p\($0)"), seed: $0 + 1) }

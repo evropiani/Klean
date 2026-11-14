@@ -501,14 +501,7 @@ enum AnalysisWorker {
             }
         }
 
-        var duplicateExtras: [AssetFacts] = []
-        for group in duplicates where !kept.contains(group.keep) {
-            for id in group.extras where !kept.contains(id) {
-                if let facts = records[id]?.facts, !facts.isFavorite {
-                    duplicateExtras.append(facts)
-                }
-            }
-        }
+        let duplicateExtras = DuplicateFinder.extrasToSuggest(in: duplicates, kept: kept, records: records)
 
         // Unsorted: whatever is left once the groups above have taken their
         // share and the items the person already filed into one of their own

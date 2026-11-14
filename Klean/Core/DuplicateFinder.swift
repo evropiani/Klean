@@ -107,3 +107,22 @@ enum DuplicateFinder {
         return a.id < b.id
     }
 }
+
+extension DuplicateFinder {
+    /// The copies to suggest for deletion: every extra copy in each group,
+    /// except ones the person kept or marked as a favourite. Whether the best
+    /// copy itself was kept makes no difference: keeping it says nothing
+    /// about the extra copies.
+    static func extrasToSuggest(
+        in groups: [DuplicateGroup],
+        kept: Set<String>,
+        records: [String: AnalysisRecord]
+    ) -> [AssetFacts] {
+        groups.flatMap { group in
+            group.extras.compactMap { id -> AssetFacts? in
+                guard !kept.contains(id), let facts = records[id]?.facts, !facts.isFavorite else { return nil }
+                return facts
+            }
+        }
+    }
+}
