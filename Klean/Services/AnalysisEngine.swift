@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// Items suggested for deletion for one reason.
-struct CleanupGroup: Identifiable, Equatable {
+struct CleanupGroup: Identifiable, Equatable, Sendable {
     var reason: CleanupReason
     /// Newest first.
     var ids: [String]
@@ -55,6 +55,9 @@ final class AnalysisEngine: ObservableObject {
     @Published private(set) var suggestions: [CleanupGroup] = CleanupReason.allCases.map {
         CleanupGroup(reason: $0, ids: [], preselected: [])
     }
+    /// Analysed items Klean could not file, that are in none of the person's
+    /// albums and not listed in a group above. Newest first.
+    @Published private(set) var unsortedIDs: [String] = []
 
     var isRunning: Bool { progress.phase != .idle }
 
@@ -335,16 +338,18 @@ final class AnalysisEngine: ObservableObject {
         let kept = keptIDs
         let options = settings.classifierOptions
         let duplicates = duplicateGroups
-        let groups = await Task.detached(priority: .userInitiated) { () -> [CleanupGroup] in
-            AnalysisWorker.buildSuggestions(records: snapshot, kept: kept, options: options, duplicates: duplicates)
+        let lists = await Task.detached(priority: .userInitiated) { () -> AnalysisWorker.Lists in
+            AnalysisWorker.buildLists(records: snapshot, kept: kept, options: options, duplicates: duplicates)
         }.value
         // A newer refresh started while this one was working; let it win.
         if generation == suggestionGeneration {
-            suggestions = groups
+            suggestions = lists.groups
+            unsortedIDs = lists.unsorted
         }
     }
 
-    /// Marks items as ones to keep, so they are not suggested again.
+    /// Marks items as ones to keep, so they are neither suggested for deletion
+    /// nor listed as unsorted again.
     func keep(ids: [String]) async {
         keptIDs.formUnion(ids)
         let kept = keptIDs
@@ -434,12 +439,18 @@ enum AnalysisWorker {
         }
     }
 
-    static func buildSuggestions(
+    /// The lists shown in the Clean Up tab.
+    struct Lists: Sendable {
+        var groups: [CleanupGroup]
+        var unsorted: [String]
+    }
+
+    static func buildLists(
         records: [String: AnalysisRecord],
         kept: Set<String>,
         options: Classifier.Options,
         duplicates: [DuplicateGroup]
-    ) -> [CleanupGroup] {
+    ) -> Lists {
         // Screenshots and screen recordings come straight from the library,
         // so they are listed even before anything has been analysed.
         var screenshots: [String] = []
@@ -499,19 +510,38 @@ enum AnalysisWorker {
             }
         }
 
+        // Unsorted: whatever is left once the groups above have taken their
+        // share and the items the person already filed into one of their own
+        // albums are set aside.
+        var inAlbums: Set<String> = []
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+            .enumerateObjects { album, _, _ in
+                PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in
+                    inAlbums.insert(asset.localIdentifier)
+                }
+            }
+        let listed = Set(screenshots + recordings)
+            .union((receivedScreenshots + analysedRecordings + memes + duplicateExtras).map(\.id))
+        let unsorted = UnsortedItems.ids(
+            records: records,
+            kept: kept,
+            excluded: inAlbums.union(listed),
+            options: options
+        )
+
         // Analysis results can outlive the items they describe.
-        let fromRecords = (receivedScreenshots + analysedRecordings + memes + duplicateExtras).map(\.id)
+        let fromRecords = (receivedScreenshots + analysedRecordings + memes + duplicateExtras).map(\.id) + unsorted
         let existing = Set(PhotoLibrary.assets(withIdentifiers: fromRecords).map(\.localIdentifier))
         func newestFirst(_ facts: [AssetFacts]) -> [String] {
             facts
                 .filter { existing.contains($0.id) }
-                .sorted { ($0.creationDate ?? .distantPast, $0.id) > ($1.creationDate ?? .distantPast, $1.id) }
+                .sorted(by: AssetFacts.newestFirst)
                 .map(\.id)
         }
 
         let duplicateIDs = newestFirst(duplicateExtras)
         let memeIDs = newestFirst(memes)
-        return [
+        let groups = [
             CleanupGroup(
                 reason: .screenshot,
                 // Ones iOS flagged are certain; ones recognised by their look
@@ -535,5 +565,6 @@ enum AnalysisWorker {
                 preselected: Set(duplicateIDs)
             ),
         ]
+        return Lists(groups: groups, unsorted: unsorted.filter { existing.contains($0) })
     }
 }

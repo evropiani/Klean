@@ -110,6 +110,28 @@ def verify(path):
             "the smaller lake copy should be the duplicate, the larger one is kept",
         )
 
+    # The Unsorted list: items with no album that are not listed elsewhere.
+    # In the simulator the classifier labels nothing with confidence, so the
+    # stock photos and the original lake picture land here; the meme and the
+    # letter were filed, and the lake copy is listed under Duplicates.
+    unsorted = report.get("unsorted", [])
+    print("\nunsorted:", unsorted)
+    print("kept from unsorted:", report.get("keptFromUnsorted"), "-> after:", report.get("unsortedAfterKeep"))
+    original = by_size.get((1600, 1200))
+    copy = by_size.get((800, 600))
+    if original:
+        expect(original.get("filename") in unsorted, "the original lake picture has no album, so it should be unsorted")
+    for item, what in [(meme, "meme"), (letter, "letter"), (copy, "lake copy")]:
+        if item:
+            expect(item.get("filename") not in unsorted, "the %s is accounted for elsewhere, so it must not be unsorted" % what)
+    kept = report.get("keptFromUnsorted")
+    expect(kept is not None, "there should have been an unsorted item to keep")
+    if kept is not None:
+        expect(
+            report.get("unsortedAfterKeep") == [n for n in unsorted if n != kept],
+            "keeping an item should take exactly that item off the Unsorted list",
+        )
+
     albums = report["albumsAfterwards"]
     expect(albums.get("Memes") == 1, "the Memes album should exist and hold one item: %s" % albums)
     expect(albums.get("Documents") == 1, "the Documents album should exist and hold one item: %s" % albums)

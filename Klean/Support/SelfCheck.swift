@@ -50,6 +50,11 @@ enum SelfCheck {
         var failedAlbums: [String]
         var albumsAfterwards: [String: Int]
         var suggestions: [Suggestion]
+        /// The Clean Up tab's Unsorted list after sorting, by file name.
+        var unsorted: [String]
+        /// The item the check kept from that list, and the list afterwards.
+        var keptFromUnsorted: String?
+        var unsortedAfterKeep: [String]
     }
 
     /// Notes how far the run has got, so a run that stalls can be diagnosed.
@@ -95,6 +100,17 @@ enum SelfCheck {
             )
         }
 
+        // Keep the first unsorted item, as the Keep button would, and see
+        // that it leaves the list.
+        let unsorted = engine.unsortedIDs.map(name)
+        var keptFromUnsorted: String?
+        if let first = engine.unsortedIDs.first {
+            keptFromUnsorted = name(first)
+            await engine.keep(ids: [first])
+        }
+        let unsortedAfterKeep = engine.unsortedIDs.map(name)
+        note("unsorted \(unsorted.count), after keeping one \(unsortedAfterKeep.count)")
+
         var albumCounts: [String: Int] = [:]
         PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
             .enumerateObjects { collection, _, _ in
@@ -120,7 +136,10 @@ enum SelfCheck {
                     preselectedCount: $0.preselected.count,
                     filenames: $0.ids.map(name)
                 )
-            }
+            },
+            unsorted: unsorted,
+            keptFromUnsorted: keptFromUnsorted,
+            unsortedAfterKeep: unsortedAfterKeep
         )
 
         let encoder = JSONEncoder()

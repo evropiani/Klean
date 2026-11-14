@@ -21,6 +21,13 @@ If you already have an album with a matching name (for example "Food" or "Essen"
 
 Nothing is deleted until you choose it and confirm in the dialog iOS shows. Deleted items stay in Recently Deleted for 30 days. Favorites are never suggested, and "Keep" removes an item from the suggestions for good.
 
+**Go through unsorted items.** Items Klean could not place in an album are listed in two places:
+
+- **Clean Up → Unsorted:** everything Klean has analysed but could not place, leaving out anything already in one of your own albums or listed in a group above.
+- **After a sort:** the "items left unsorted" row in the plan, and the "Go Through Unsorted Items" button once the sort is done.
+
+Tick items, then **Delete** them (iOS asks you to confirm) or **Keep** them, which leaves them where they are and stops listing them. Nothing is ticked for you. Settings → "Suggest Kept Items Again" brings kept items back.
+
 ## How it decides
 
 Each item goes through up to three steps, and stops at the first one that settles it:
@@ -97,4 +104,5 @@ There is also a **Simulator check**, started by hand from the Actions tab (it us
 | App runs: reads the library, finds the meme and the duplicate, files the letter, creates albums | Yes, in the simulator check. |
 | Albums chosen by what a photo shows (pets, food, people and so on) | Not tried. The simulator's image classifier returns the same placeholder labels for every picture, so this needs a real iPhone. |
 | Step 3, Apple Intelligence | Compiles against Apple's iOS 27 SDK, but has never run: the simulator has no Apple Intelligence, so this needs a real iPhone. |
+| Unsorted list and Keep | Yes, in the simulator check: the right items are listed, and keeping one takes it off the list. |
 | Deleting | Not exercised automatically, because iOS's confirmation dialog needs a person. |

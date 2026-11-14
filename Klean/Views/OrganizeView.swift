@@ -105,13 +105,9 @@ struct OrganizeView: View {
 
             if !plan.unsortedIDs.isEmpty {
                 Section {
-                    NavigationLink {
-                        UnsortedItemsView(ids: plan.unsortedIDs)
-                    } label: {
-                        Label("\(Format.count(plan.unsortedIDs.count, "item")) left unsorted", systemImage: "questionmark.circle")
-                    }
+                    unsortedLink
                 } footer: {
-                    Text("Klean was not sure enough about these to file them.")
+                    Text("Klean was not sure enough about these to file them. Open the list to delete or keep any of them. They are also listed in the Clean Up tab.")
                 }
             }
         }
@@ -206,6 +202,16 @@ struct OrganizeView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Spacer()
+            if !plan.unsortedIDs.isEmpty {
+                NavigationLink {
+                    unsortedList
+                } label: {
+                    Text("Go Through \(Format.count(plan.unsortedIDs.count, "Unsorted Item"))")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            }
             Button {
                 dismiss()
             } label: {
@@ -243,6 +249,22 @@ struct OrganizeView: View {
             lines.append("You can find them in the Photos app under Albums.")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private var unsortedLink: some View {
+        NavigationLink {
+            unsortedList
+        } label: {
+            Label("\(Format.count(plan.unsortedIDs.count, "item")) left unsorted", systemImage: "questionmark.circle")
+        }
+    }
+
+    /// The items this sort could not place, to delete or keep by hand.
+    private var unsortedList: some View {
+        UnsortedItemsView(ids: plan.unsortedIDs, title: "Left Unsorted") { handled in
+            let gone = Set(handled)
+            plan.unsortedIDs.removeAll { gone.contains($0) }
+        }
     }
 
     // MARK: - Actions
@@ -299,16 +321,5 @@ private struct PlannedAlbumView: View {
                     .frame(maxWidth: .infinity)
                     .background(.bar)
             }
-    }
-}
-
-/// The items Klean could not place. Shown for information only.
-private struct UnsortedItemsView: View {
-    let ids: [String]
-
-    var body: some View {
-        SelectableAssetGrid(ids: ids, selection: .constant([]), isSelectable: false)
-            .navigationTitle("Left Unsorted")
-            .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -32,6 +32,25 @@ struct CleanupView: View {
                 } footer: {
                     Text("Nothing is deleted until you choose it and confirm. Favorites are never suggested. Deleted items stay in Recently Deleted for 30 days.")
                 }
+
+                Section {
+                    NavigationLink {
+                        UnsortedItemsView(ids: engine.unsortedIDs)
+                    } label: {
+                        HStack {
+                            Label("Unsorted", systemImage: "questionmark.folder")
+                            Spacer()
+                            Text(engine.unsortedIDs.count.formatted())
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                    .disabled(engine.unsortedIDs.isEmpty)
+                } header: {
+                    Text("Not in Any Album")
+                } footer: {
+                    Text("Items Klean has looked at but could not place, and that are not in any of your albums. Go through them to delete the ones you don't want, or keep them so they stop showing here.")
+                }
             }
             .navigationTitle("Clean Up")
         }
@@ -87,66 +106,18 @@ struct CleanupView: View {
 /// The items suggested for one reason, ready to be deleted or kept.
 struct CleanupGroupView: View {
     let reason: CleanupReason
-
-    @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var engine: AnalysisEngine
 
-    @State private var selection: Set<String> = []
-    @State private var hasPreselected = false
-    @State private var isWorking = false
-    @State private var failure: String?
-
-    private var group: CleanupGroup {
-        engine.suggestions.first { $0.reason == reason } ?? CleanupGroup(reason: reason, ids: [], preselected: [])
-    }
-
     var body: some View {
-        let group = group
-        SelectableAssetGrid(
+        let group = engine.suggestions.first { $0.reason == reason }
+            ?? CleanupGroup(reason: reason, ids: [], preselected: [])
+        ReviewItemsView(
+            title: reason.title,
+            explanation: explanation,
             ids: group.ids,
-            selection: $selection,
-            note: { engine.note(for: $0) },
-            emptyTitle: "All Clear",
+            preselected: group.preselected,
             emptyDetail: "There is nothing left to suggest here."
         )
-        .navigationTitle(reason.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if selection.count < group.ids.count {
-                    Button("Select All") { selection = Set(group.ids) }
-                } else {
-                    Button("Deselect All") { selection = [] }
-                }
-            }
-        }
-        .safeAreaInset(edge: .top) {
-            Text(explanation)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
-        }
-        .safeAreaInset(edge: .bottom) {
-            actionBar
-        }
-        .onAppear {
-            if !hasPreselected {
-                selection = group.preselected
-                hasPreselected = true
-            }
-        }
-        .onChange(of: group.ids) { _, ids in
-            // Items that have gone (deleted or kept) cannot stay ticked.
-            selection.formIntersection(ids)
-        }
-        .alert("Could Not Delete", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(failure ?? "")
-        }
     }
 
     private var explanation: String {
@@ -161,13 +132,109 @@ struct CleanupGroupView: View {
             return "Extra copies of a picture or video you already have. The best copy of each is kept and not shown here."
         }
     }
+}
+
+/// Items Klean could not file into an album, to delete or keep by hand.
+struct UnsortedItemsView: View {
+    let ids: [String]
+    var title = "Unsorted"
+    /// Told which items were deleted or kept, so a caller holding its own
+    /// list can drop them.
+    var onHandled: (([String]) -> Void)?
+
+    var body: some View {
+        ReviewItemsView(
+            title: title,
+            explanation: "Klean could not tell which album these belong in. Tick the ones you don't want and delete them, or tick ones to keep and they stop showing here. Nothing is ticked for you.",
+            ids: ids,
+            emptyDetail: "Nothing left to go through.",
+            onHandled: onHandled
+        )
+    }
+}
+
+/// A grid of items to go through: tick some, then delete them or keep them.
+/// "Keep" means the items stay where they are and are not listed again.
+struct ReviewItemsView: View {
+    let title: String
+    let explanation: String
+    let ids: [String]
+    var preselected: Set<String> = []
+    var emptyDetail: String
+    var onHandled: (([String]) -> Void)?
+
+    @EnvironmentObject private var library: PhotoLibrary
+    @EnvironmentObject private var engine: AnalysisEngine
+
+    @State private var selection: Set<String> = []
+    /// Items deleted or kept on this screen. They are hidden straight away,
+    /// before the lists they came from are rebuilt.
+    @State private var handled: Set<String> = []
+    @State private var hasPreselected = false
+    @State private var isWorking = false
+    @State private var failure: String?
+
+    private var shown: [String] {
+        handled.isEmpty ? ids : ids.filter { !handled.contains($0) }
+    }
+
+    var body: some View {
+        let shown = shown
+        SelectableAssetGrid(
+            ids: shown,
+            selection: $selection,
+            note: { engine.note(for: $0) },
+            emptyTitle: "All Clear",
+            emptyDetail: emptyDetail
+        )
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if selection.count < shown.count {
+                    Button("Select All") { selection = Set(shown) }
+                } else if !shown.isEmpty {
+                    Button("Deselect All") { selection = [] }
+                }
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            Text(explanation)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !shown.isEmpty {
+                actionBar
+            }
+        }
+        .onAppear {
+            if !hasPreselected {
+                selection = preselected.intersection(shown)
+                hasPreselected = true
+            }
+        }
+        .onChange(of: shown) { _, now in
+            // Items that have gone (deleted or kept) cannot stay ticked.
+            selection.formIntersection(now)
+        }
+        .alert("Could Not Delete", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
+        }
+    }
 
     private var actionBar: some View {
         HStack(spacing: 12) {
             Button {
                 keepSelected()
             } label: {
-                Text("Keep")
+                Text(selection.isEmpty ? "Keep" : "Keep \(selection.count.formatted())")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
@@ -193,23 +260,27 @@ struct CleanupGroupView: View {
         .background(.bar)
     }
 
-    /// Removes the ticked items from the suggestions for good.
+    /// Leaves the ticked items where they are and stops listing them.
     private func keepSelected() {
-        let ids = Array(selection)
+        let ids = shown.filter { selection.contains($0) }
         selection = []
+        handled.formUnion(ids)
+        onHandled?(ids)
         Task {
             await engine.keep(ids: ids)
         }
     }
 
     private func deleteSelected() {
-        // In suggestion order, so nothing depends on set ordering.
-        let ids = group.ids.filter { selection.contains($0) }
+        // In list order, so nothing depends on set ordering.
+        let ids = shown.filter { selection.contains($0) }
         isWorking = true
         Task {
             switch await library.delete(ids: ids) {
             case .deleted:
                 selection = []
+                handled.formUnion(ids)
+                onHandled?(ids)
                 await engine.didDelete(ids: ids)
             case .declined:
                 break
