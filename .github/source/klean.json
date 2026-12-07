@@ -1,0 +1,6 @@
+{
+  "subtitle": "Sorts your photos into albums and finds what to delete.",
+  "localizedDescription": "Klean sorts your photo and video library into albums and suggests what to delete. Everything runs on the iPhone: no server, no account, nothing is uploaded.\n\n• Sort into albums: Klean shows you the plan first, and you untick what you don't want. Items are added to albums, never moved or removed.\n• Your own albums are used when the names match, and with Apple Intelligence Klean suggests new albums too.\n• Clean Up suggests screenshots, screen recordings, memes and duplicates to delete. Nothing goes until you confirm, and Favorites are never suggested.\n• Go through the items Klean couldn't place, and delete or keep them.\n\nA test version: it has run in the iOS simulator but not yet on a real iPhone.\n\nFree and open source: github.com/evropiani/Klean",
+  "iconURL": "https://raw.githubusercontent.com/evropiani/Klean/main/Klean/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "tintColor": "#C2410C"
+}

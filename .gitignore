@@ -10,3 +10,12 @@ build/
 
 # macOS
 .DS_Store
+
+# Signing keys and credentials: never commit
+*.p12
+*.jks
+*.keystore
+*.p8
+*.pem
+*.mobileprovision
+.env
