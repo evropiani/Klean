@@ -1,0 +1,34 @@
+name: Move tags to the rewritten history
+
+# One-time job: after Klean's history was rewritten (so the first commit uses
+# the GitHub no-reply address), this moves the release tags to the rewritten
+# commits. Removed again once it has run.
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/retag.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  retag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move the tags and their releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          move() {
+            gh api -X PATCH "repos/$REPO/git/refs/tags/$1" -f sha="$2" -F force=true --jq '"\(.ref) -> \(.object.sha)"'
+            id=$(gh api "repos/$REPO/releases/tags/$1" --jq .id)
+            gh api -X PATCH "repos/$REPO/releases/$id" -f target_commitish="$2" --jq '"release \(.tag_name) target \(.target_commitish)"'
+          }
+          move v0.1.0 fbdf9e9a0c18fc647bb8a4a341f8e4ac2e0063ea
+          move v0.1.1 7999845d797df323dec840bb4f407e73d2d06f67
+          move v0.2.0 cc352e5b3c914ed1f5f71cf498ed8e8c49ab5087
+          gh api -X DELETE "repos/$REPO/git/refs/heads/claude/project-thread-s7qmhx" || true
