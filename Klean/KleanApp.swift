@@ -17,6 +17,10 @@ struct KleanApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .announcements(app: "Klean", style: AnnouncementStyle(
+                    card: Color(uiColor: .secondarySystemGroupedBackground), ink: .primary, ink2: .secondary,
+                    accent: .accentColor, onAccent: .white
+                ))
                 .environmentObject(settings)
                 .environmentObject(library)
                 .environmentObject(engine)
