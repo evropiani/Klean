@@ -79,8 +79,6 @@ jobs:
           - Or skip the .ipa: open \`Klean.xcodeproj\` in Xcode on a Mac and run it on your iPhone (steps in the README).
 
           Built with $XCODE. Apple Intelligence step: $INTELLIGENCE.
-
-          This build has run in the iOS simulator but **has not been tried on a real iPhone yet**. See "What has and has not been tried" in the README.
           NOTES
           cat notes.md
       - name: Keep the .ipa with this run

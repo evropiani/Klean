@@ -103,6 +103,7 @@ There is also a **Simulator check**, started by hand from the Actions tab (it us
 
 | | Status |
 |---|---|
+| Real iPhone | Tried on an iPhone in December 2026: it works. |
 | Sorting rules | Covered by the unit tests. |
 | App builds | Yes, with Xcode 27.2 and with Xcode 26.6. |
 | App runs: reads the library, finds the meme and the duplicate, files the letter, creates albums | Yes, in the simulator check. |
