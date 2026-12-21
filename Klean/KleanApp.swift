@@ -7,6 +7,7 @@ struct KleanApp: App {
     @StateObject private var engine: AnalysisEngine
 
     init() {
+        WhatsNew.noteLaunch()
         let settings = AppSettings()
         let library = PhotoLibrary()
         _settings = StateObject(wrappedValue: settings)

@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     @State private var availability = IntelligenceAnalyzer.availability
     @State private var isConfirmingReset = false
+    @State private var showsWhatsNew = false
 
     var body: some View {
         NavigationStack {
@@ -65,6 +66,16 @@ struct SettingsView: View {
                 } header: {
                     Text("Privacy")
                 }
+
+                Section {
+                    Button("What\u{2019}s New") { showsWhatsNew = true }
+                    LabeledContent("Version", value: WhatsNew.version)
+                } header: {
+                    Text("About")
+                }
+            }
+            .sheet(isPresented: $showsWhatsNew) {
+                WhatsNewView { showsWhatsNew = false }
             }
             .navigationTitle("Settings")
             .onAppear {

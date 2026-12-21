@@ -64,7 +64,7 @@ With a free Apple ID the app stops opening after 7 days; running it again from X
 
 The Releases page has an `.ipa` built by GitHub Actions with Xcode 27. It is **not signed**, because signing needs an Apple developer certificate that this repository does not hold, and an iPhone refuses to install an unsigned app. A sideloading tool on a Windows or Mac computer can sign it with your own Apple ID and install it; the same 7-day limit applies with a free Apple ID.
 
-To publish a new one, run the **Release** workflow from the Actions tab and give it a version number.
+To publish a new one, run the **Release** workflow from the Actions tab and give it a version number. What changed goes in `.github/release-notes/v<version>.md` and, for the page Klean shows after an update, in `WhatsNew.releases` (`Klean/Views/WhatsNewView.swift`).
 
 ## Project layout
 

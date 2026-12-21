@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var library: PhotoLibrary
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showsWhatsNew = false
 
     var body: some View {
         Group {
@@ -16,6 +17,16 @@ struct RootView: View {
             default:
                 AccessNeededView(isLimited: library.status == .limited)
             }
+        }
+        .onAppear {
+            showsWhatsNew = WhatsNew.isDue()
+            #if DEBUG
+            // For the simulator check's picture of this page.
+            if UserDefaults.standard.string(forKey: "KleanTab") == "whatsnew" { showsWhatsNew = true }
+            #endif
+        }
+        .sheet(isPresented: $showsWhatsNew, onDismiss: { WhatsNew.markSeen() }) {
+            WhatsNewView { showsWhatsNew = false }
         }
         .onChange(of: scenePhase) { _, phase in
             // The person may have just changed the permission in Settings.

@@ -149,7 +149,7 @@ jobs:
       - name: Take a picture of the other screens
         if: always()
         run: |
-          for screen in cleanup settings; do
+          for screen in cleanup settings whatsnew; do
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
             xcrun simctl launch "$UDID" "$BUNDLE_ID" -KleanTab "$screen"
             sleep 8

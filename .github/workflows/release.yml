@@ -70,7 +70,10 @@ jobs:
           fi
       - name: Write the release notes
         run: |
-          cat > notes.md <<NOTES
+          # What changed, from .github/release-notes, above how to install it.
+          CHANGES=".github/release-notes/v$VERSION.md"
+          if [ -f "$CHANGES" ]; then { cat "$CHANGES"; printf '\n## Install\n\n'; } > notes.md; else : > notes.md; fi
+          cat >> notes.md <<NOTES
           Klean $VERSION for iPhone (iOS 26 or later).
 
           **This .ipa is not signed, so an iPhone will not install it as it is.** It has to be signed with your own Apple ID first. The usual ways:
