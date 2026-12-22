@@ -128,10 +128,19 @@ final class PhotoLibrary: NSObject, ObservableObject {
         }.value
     }
 
+    #if DEBUG
+    /// Items the self-check wants to be missing, as if they were deleted in
+    /// Photos. iOS asks a person before it really deletes anything.
+    nonisolated static let concealed = Box<Set<String>>([])
+    #endif
+
     /// Looks up items by identifier and returns them in the order asked for.
     /// Identifiers that no longer exist are skipped.
     nonisolated static func assets(withIdentifiers ids: [String]) -> [PHAsset] {
         guard !ids.isEmpty else { return [] }
+        #if DEBUG
+        let ids = ids.filter { !concealed.value.contains($0) }
+        #endif
         var found: [String: PHAsset] = [:]
         found.reserveCapacity(ids.count)
         // Looked up in slices: one enormous identifier list is slow to match.

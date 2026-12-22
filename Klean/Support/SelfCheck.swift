@@ -79,14 +79,15 @@ enum SelfCheck {
             var listed: [String]
             var ticked: [String]
             /// After the ticked ones got a heart, and after it was taken away.
+            var heartWorked: Bool
             var listedWithHeart: [String]
             var listedAfterwards: [String]
-            /// After the better copies were hidden, which to Klean is as if
-            /// they were deleted: the list, and which of the ticked ones it
-            /// would still have deleted before it noticed.
+            /// The better copies, and which of the ticked ones may be deleted
+            /// while those are there, and right after they are gone.
             var betterCopies: [String]
-            var hidden: Bool
+            var stillFine: [String]
             var stillFineWithoutBetterCopy: [String]
+            /// The list once Klean has caught up with that.
             var listedWithoutBetterCopy: [String]
         }
         var duplicates: DuplicatesCheck
@@ -173,44 +174,50 @@ enum SelfCheck {
         func duplicateIDs() -> [String] {
             engine.suggestions.first { $0.reason == .duplicate }?.ids ?? []
         }
-        func change(_ ids: [String], _ body: @escaping @Sendable (PHAssetChangeRequest) -> Void) async -> Bool {
-            let options = PHFetchOptions()
-            options.includeHiddenAssets = true
-            let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options)
-            do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    assets.enumerateObjects { asset, _, _ in body(PHAssetChangeRequest(for: asset)) }
+        /// Whether it worked: iOS may ask a person first, and nobody is there.
+        func setHeart(_ ids: [String], to isFavorite: Bool) async -> Bool {
+            let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+            let done = Box(false)
+            PHPhotoLibrary.shared().performChanges {
+                assets.enumerateObjects { asset, _, _ in
+                    PHAssetChangeRequest(for: asset).isFavorite = isFavorite
                 }
-                return true
-            } catch {
-                note("a change was refused: \(error)")
-                return false
+            } completionHandler: { worked, _ in
+                done.value = worked
             }
+            for _ in 0..<40 where !done.value {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            note("heart \(isFavorite ? "on" : "off"): \(done.value ? "done" : "iOS did not do it")")
+            return done.value
         }
         await engine.update()
         let listed = duplicateIDs()
-        let ticked = listed.filter { (engine.suggestions.first { $0.reason == .duplicate }?.preselected ?? []).contains($0) }
-        _ = await change(ticked) { $0.isFavorite = true }
+        let sure = engine.suggestions.first { $0.reason == .duplicate }?.preselected ?? []
+        let ticked = listed.filter { sure.contains($0) }
+        let heartWorked = await setHeart(ticked, to: true)
         await engine.update()
         let withHeart = duplicateIDs()
-        _ = await change(ticked) { $0.isFavorite = false }
+        _ = heartWorked ? await setHeart(ticked, to: false) : false
         await engine.update()
         let afterwards = duplicateIDs()
+
         let better = engine.betterCopies(of: ticked)
-        let hidden = await change(better) { $0.isHidden = true }
-        let stillFine = await engine.stillSuggested(ticked, for: .duplicate)
         let betterNames = better.map(name)
+        let stillFine = await engine.stillSuggested(ticked, for: .duplicate)
+        PhotoLibrary.concealed.value = Set(better)
+        let stillFineWithout = await engine.stillSuggested(ticked, for: .duplicate)
         await engine.update()
         let withoutBetter = duplicateIDs()
-        _ = await change(better) { $0.isHidden = false }
+        PhotoLibrary.concealed.value = []
         let duplicates = Report.DuplicatesCheck(
             listed: listed.map(name), ticked: ticked.map(name),
-            listedWithHeart: withHeart.map(name), listedAfterwards: afterwards.map(name),
-            betterCopies: betterNames, hidden: hidden,
-            stillFineWithoutBetterCopy: stillFine.map(name), listedWithoutBetterCopy: withoutBetter.map(name)
+            heartWorked: heartWorked, listedWithHeart: withHeart.map(name), listedAfterwards: afterwards.map(name),
+            betterCopies: betterNames, stillFine: stillFine.map(name),
+            stillFineWithoutBetterCopy: stillFineWithout.map(name), listedWithoutBetterCopy: withoutBetter.map(name)
         )
         note("duplicates \(listed.count), \(ticked.count) ticked, \(withHeart.count) with a heart, \(withoutBetter.count) without the better copy")
-        // Hiding dropped what was known about them.
+        // What was known about the better copy went with it.
         await engine.analyze(ids: ids)
 
         // Album ideas, with a stand-in that proposes one album for the most

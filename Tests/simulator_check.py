@@ -116,10 +116,11 @@ def verify(path):
         check = report["duplicates"]
         print("\nduplicates:", json.dumps(check, indent=2))
         expect(check["ticked"] == [copy_name], "the true copy should be the one ticked, not the one with a boat")
+        expect(check["heartWorked"], "iOS should have let the check add a heart")
         expect(copy_name not in check["listedWithHeart"], "a copy with a heart must not be suggested")
         expect(check["listedAfterwards"] == check["listed"], "without the heart it should be listed again")
         expect(check["betterCopies"] == [original_name], "the largest lake picture should be the one kept")
-        expect(check["hidden"], "hiding the better copy should have worked")
+        expect(check["stillFine"] == [copy_name], "with the better copy there, the extra one may be deleted")
         expect(not check["stillFineWithoutBetterCopy"], "without the better copy, nothing may be deleted as a duplicate")
         expect(edited_name not in check["listedWithoutBetterCopy"], "without the better copy, the largest one left is kept")
 
