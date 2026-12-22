@@ -13,6 +13,23 @@ struct WhatsNewItem: Identifiable {
 enum WhatsNew {
     /// Newest first.
     static let releases: [(version: String, items: [WhatsNewItem])] = [
+        ("0.4.1", [
+            WhatsNewItem(
+                symbol: "square.on.square",
+                title: "Duplicates, Looked At Closely",
+                text: "Only exact copies are ticked. Pictures that just look alike, such as two shots where somebody blinked, are listed after them, unticked."
+            ),
+            WhatsNewItem(
+                symbol: "checkmark.shield",
+                title: "The Last Copy Is Safe",
+                text: "Klean now follows changes in Photos. When you delete the better copy there, the one that is left is no longer suggested, and Klean checks once more right before it deletes."
+            ),
+            WhatsNewItem(
+                symbol: "heart",
+                title: "Favorites and Edits Count at Once",
+                text: "A photo you mark as a favorite later drops out of the suggestions. Photos you edited are looked at again: tap Scan for New Items in Clean Up once after this update."
+            ),
+        ]),
         ("0.4.0", [
             WhatsNewItem(
                 symbol: "sparkles",

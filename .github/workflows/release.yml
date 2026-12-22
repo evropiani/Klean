@@ -20,12 +20,26 @@ on:
         type: boolean
         default: true
 
+# Only the last job, which runs none of the app's code, may write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  tests:
+    name: Sorting logic tests
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tests
+        run: swift test
+
   ipa:
-    name: Build and publish the .ipa
+    name: Build the .ipa
+    needs: tests
     # Xcode 27, so the Apple Intelligence step is included.
     runs-on: xcode-27
     timeout-minutes: 30
@@ -33,6 +47,11 @@ jobs:
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the version number
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version number: $VERSION"; exit 1; }
       - name: Select the newest Xcode
         run: |
           NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
@@ -90,14 +109,31 @@ jobs:
           name: ipa
           path: |
             Klean-*.ipa
+            notes.md
             build.log
           retention-days: 14
+
+  publish:
+    name: Publish the release
+    needs: ipa
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           flags=""
-          if [ "${{ inputs.prerelease }}" = "true" ]; then flags="--prerelease"; fi
+          if [ "$PRERELEASE" = "true" ]; then flags="--prerelease"; fi
           gh release create "v$VERSION" "Klean-$VERSION-unsigned.ipa" \
             --target "$GITHUB_SHA" \
             --title "Klean $VERSION" \

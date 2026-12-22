@@ -9,8 +9,8 @@ pick-device   Reads `xcrun simctl list devices available -j` on stdin and
 verify FILE   Reads the report the app wrote in self-check mode and fails if
               the app did not sort the test library the way it should.
 
-The test library is the simulator's stock photos plus the four pictures in
-Tests/SimulatorFixtures. The pictures are recognised by their pixel size,
+The test library is the simulator's stock photos plus the pictures and the clip
+in Tests/SimulatorFixtures. The pictures are recognised by their pixel size,
 because the simulator renames files as it imports them.
 """
 
@@ -78,7 +78,7 @@ def verify(path):
         if not condition:
             problems.append(message)
 
-    expect(report["itemCount"] >= 4, "the library should hold at least the four test pictures")
+    expect(report["itemCount"] >= 5, "the library should hold at least the five test pictures")
     expect(report["analysedCount"] == report["itemCount"], "every item should have been analysed")
     expect(not report["failedAlbums"], "no album should have failed: %s" % report["failedAlbums"])
 
@@ -94,7 +94,7 @@ def verify(path):
         expect(letter.get("suggestedForDeletion") is None, "the letter must not be suggested for deletion")
         expect(letter.get("album") == "Documents", "the letter should be filed under Documents, got %s" % letter.get("album"))
 
-    for size in [(1600, 1200), (800, 600)]:
+    for size in [(1600, 1200), (800, 600), (1400, 1050)]:
         photo = by_size.get(size)
         expect(photo is not None, "the %sx%s lake picture should be in the library" % size)
         if photo:
@@ -102,13 +102,26 @@ def verify(path):
 
     suggestions = {group["reason"]: group for group in report["suggestions"]}
     expect(suggestions["meme"]["itemCount"] == 1, "exactly one meme should be suggested")
-    expect(suggestions["duplicate"]["itemCount"] == 1, "exactly one duplicate should be suggested")
     small = by_size.get((800, 600))
-    if small and suggestions["duplicate"]["itemCount"] == 1:
+    edited = by_size.get((1400, 1050))
+    original = by_size.get((1600, 1200))
+    if small and edited and original:
+        copy_name, edited_name, original_name = (i.get("filename") for i in (small, edited, original))
         expect(
-            suggestions["duplicate"]["filenames"] == [small.get("filename")],
-            "the smaller lake copy should be the duplicate, the larger one is kept",
+            suggestions["duplicate"]["filenames"] == [copy_name, edited_name],
+            "the smaller lake copy and then the one with a boat should be listed as duplicates: %s"
+            % suggestions["duplicate"]["filenames"],
         )
+        expect(suggestions["duplicate"]["preselectedCount"] == 1, "only the true copy should be ticked")
+        check = report["duplicates"]
+        print("\nduplicates:", json.dumps(check, indent=2))
+        expect(check["ticked"] == [copy_name], "the true copy should be the one ticked, not the one with a boat")
+        expect(copy_name not in check["listedWithHeart"], "a copy with a heart must not be suggested")
+        expect(check["listedAfterwards"] == check["listed"], "without the heart it should be listed again")
+        expect(check["betterCopies"] == [original_name], "the largest lake picture should be the one kept")
+        expect(check["hidden"], "hiding the better copy should have worked")
+        expect(not check["stillFineWithoutBetterCopy"], "without the better copy, nothing may be deleted as a duplicate")
+        expect(edited_name not in check["listedWithoutBetterCopy"], "without the better copy, the largest one left is kept")
 
     # The Unsorted list: items with no album that are not listed elsewhere.
     # In the simulator the classifier labels nothing with confidence, so the
@@ -117,7 +130,6 @@ def verify(path):
     unsorted = report.get("unsorted", [])
     print("\nunsorted:", unsorted)
     print("kept from unsorted:", report.get("keptFromUnsorted"), "-> after:", report.get("unsortedAfterKeep"))
-    original = by_size.get((1600, 1200))
     copy = by_size.get((800, 600))
     if original:
         expect(original.get("filename") in unsorted, "the original lake picture has no album, so it should be unsorted")

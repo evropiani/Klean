@@ -6,6 +6,9 @@ struct DuplicateGroup: Equatable, Sendable {
     var keep: String
     /// The other copies, suggested for deletion.
     var extras: [String]
+    /// The extras known to be the very same picture as `keep`, and not just
+    /// one that looks a lot like it. Only these are ticked in advance.
+    var certain: Set<String> = []
 
     var all: [String] { [keep] + extras }
 }
@@ -93,6 +96,46 @@ enum DuplicateFinder {
             guard abs(a.facts.duration - b.facts.duration) < 0.5 else { return false }
         }
         return true
+    }
+
+    /// Looks closely at the items of a group, which so far only share a rough
+    /// fingerprint: tells which extras are true copies of the best one, and
+    /// leaves out what turns out to be another picture. Those that are left
+    /// may still be copies of each other, so they are looked at again among
+    /// themselves.
+    static func refine(
+        _ group: DuplicateGroup,
+        facts: [String: AssetFacts],
+        details: [String: PictureDetail]
+    ) -> [DuplicateGroup] {
+        var result: [DuplicateGroup] = []
+        var left = group.all
+        while let best = left.first {
+            // Two frames for a video, so that two recordings which only
+            // start the same are not taken for copies.
+            let framesNeeded = facts[best]?.kind == .video ? 2 : 1
+            var found = DuplicateGroup(keep: best, extras: [])
+            var others: [String] = []
+            for id in left.dropFirst() {
+                // Without a closer look there is no telling: list it, unticked.
+                guard let mine = details[best], let theirs = details[id] else {
+                    found.extras.append(id)
+                    continue
+                }
+                switch mine.likeness(to: theirs, framesNeeded: framesNeeded) {
+                case .same:
+                    found.extras.append(id)
+                    found.certain.insert(id)
+                case .similar:
+                    found.extras.append(id)
+                case .different:
+                    others.append(id)
+                }
+            }
+            if !found.extras.isEmpty { result.append(found) }
+            left = others
+        }
+        return result
     }
 
     /// Orders copies from most to least worth keeping: favourites first, then

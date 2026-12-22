@@ -69,6 +69,12 @@ final class AnalysisEngine: ObservableObject {
     private var records: [String: AnalysisRecord] = [:]
     private var keptIDs: Set<String> = []
     private var duplicateGroups: [DuplicateGroup] = []
+    /// The closer look at the items that may be copies, by identifier.
+    private var details: [String: PictureDetail] = [:]
+    /// Analysed items that were edited since, so what is known about them
+    /// may be out of date. The next scan looks at them again.
+    private var changedIDs: Set<String> = []
+    private var updateTask: Task<Void, Never>?
     private var cancelRequested = false
     private var skipIntelligenceRequested = false
     private var suggestionGeneration = 0
@@ -83,24 +89,58 @@ final class AnalysisEngine: ObservableObject {
     /// Reads earlier results from disk. Safe to call more than once.
     func load() async {
         guard !isLoaded else { return }
-        var loaded = await store.loadRecords()
+        // Folders made before 0.4.1 are still in the backups.
+        await store.leaveOutOfBackups()
+        let loaded = await store.loadRecords()
+        let looks = await store.loadDetails()
         keptIDs = await store.loadKept()
 
-        // Forget items that have since left the library.
-        if !loaded.isEmpty {
-            let recorded = Array(loaded.keys)
-            let existing = await Task.detached(priority: .utility) { () -> Set<String> in
-                Set(PhotoLibrary.assets(withIdentifiers: recorded).map(\.localIdentifier))
-            }.value
-            loaded = loaded.filter { existing.contains($0.key) }
-        }
-
-        // An analysis may have started while the file was being read.
+        // An analysis may have started while the files were being read.
         records = loaded.merging(records) { _, newer in newer }
+        details = looks.merging(details) { _, newer in newer }
         analyzedCount = records.count
         isLoaded = true
-        await recomputeDuplicates()
-        await refreshSuggestions()
+        await update()
+    }
+
+    // MARK: - Keeping up with the library
+
+    /// Brings everything in line with the library as it is now: forgets items
+    /// that are gone, reads the hearts again, notices edited pictures, and
+    /// works out the duplicates and the suggestions afresh. Call it whenever
+    /// the library changed. Without this, the last copy of a picture would
+    /// stay suggested after the better one was deleted in Photos.
+    func update() async {
+        // One after the other, so an older run never overwrites a newer one.
+        let earlier = updateTask
+        let task = Task {
+            await earlier?.value
+            guard self.isLoaded else { return }
+            await self.compareWithLibrary()
+            // Finding duplicates can take a moment; show the rest first.
+            await self.refreshSuggestions()
+            await self.recomputeDuplicates()
+            await self.refreshSuggestions()
+        }
+        updateTask = task
+        await task.value
+    }
+
+    private func compareWithLibrary() async {
+        let known = records.mapValues(\.facts)
+        guard !known.isEmpty, library.status == .authorized else { return }
+        let found = await Task.detached(priority: .userInitiated) {
+            AnalysisWorker.compareWithLibrary(known)
+        }.value
+        for id in found.gone {
+            records[id] = nil
+            details[id] = nil
+        }
+        for (id, isFavorite) in found.favorites {
+            records[id]?.facts.isFavorite = isFavorite
+        }
+        changedIDs = found.changed
+        analyzedCount = records.count
     }
 
     private func persist() {
@@ -116,6 +156,8 @@ final class AnalysisEngine: ObservableObject {
         guard !isRunning else { return }
         records = [:]
         duplicateGroups = []
+        details = [:]
+        changedIDs = []
         analyzedCount = 0
         await store.removeRecords()
         await refreshSuggestions()
@@ -123,9 +165,10 @@ final class AnalysisEngine: ObservableObject {
 
     // MARK: - Analysing
 
-    /// Analyses the given items, skipping any already done. Returns when the
-    /// work is finished, cancelled, or (for the Apple Intelligence step)
-    /// skipped. If another analysis is running, this one starts after it.
+    /// Analyses the given items, skipping any already done and not edited
+    /// since. Returns when the work is finished, cancelled, or (for the Apple
+    /// Intelligence step) skipped. If another analysis is running, this one
+    /// starts after it.
     func analyze(ids: [String]) async {
         // One analysis at a time: wait for a running one, which may well be
         // covering the same items.
@@ -144,8 +187,9 @@ final class AnalysisEngine: ObservableObject {
         }
 
         await load()
+        await compareWithLibrary()
 
-        let pending = ids.filter { records[$0] == nil }
+        let pending = ids.filter { records[$0] == nil || changedIDs.contains($0) }
         if !pending.isEmpty {
             let context = await Task.detached(priority: .userInitiated) { () -> LibraryContext in
                 LibraryContext.load()
@@ -157,9 +201,8 @@ final class AnalysisEngine: ObservableObject {
         }
 
         progress = Progress(phase: .finishing)
-        await recomputeDuplicates()
         persist()
-        await refreshSuggestions()
+        await update()
     }
 
     /// Stops the current analysis. Items already analysed are kept.
@@ -207,8 +250,17 @@ final class AnalysisEngine: ObservableObject {
 
         for await record in results {
             done += 1
-            if let record {
-                records[record.facts.id] = record
+            if var record {
+                let id = record.facts.id
+                // Edited, but still much the same picture: what Apple
+                // Intelligence said about it holds.
+                if let before = records[id], let old = before.signals?.hash, let new = record.signals?.hash,
+                   old.distance(to: new) <= 2 {
+                    record.verdict = before.verdict
+                    record.verdictDeclined = before.verdictDeclined
+                }
+                records[id] = record
+                changedIDs.remove(id)
             }
             if done % 10 == 0 || done == ids.count {
                 progress.done = done
@@ -284,13 +336,18 @@ final class AnalysisEngine: ObservableObject {
 
     private func recomputeDuplicates() async {
         let snapshot = records
-        duplicateGroups = await Task.detached(priority: .userInitiated) { () -> [DuplicateGroup] in
-            let candidates = snapshot.values.compactMap { record -> DuplicateFinder.Candidate? in
-                guard let hash = record.signals?.hash else { return nil }
-                return DuplicateFinder.Candidate(facts: record.facts, hash: hash)
-            }
-            return DuplicateFinder.groups(in: candidates)
+        let known = details
+        let found = await Task.detached(priority: .userInitiated) {
+            await AnalysisWorker.findDuplicates(in: snapshot, details: known)
         }.value
+        duplicateGroups = found.groups
+        if found.details != details {
+            details = found.details
+            let store = self.store
+            Task.detached(priority: .utility) {
+                await store.save(details: found.details)
+            }
+        }
     }
 
     // MARK: - Sorting
@@ -325,8 +382,8 @@ final class AnalysisEngine: ObservableObject {
         }
 
         // Extra copies of duplicates are suggested for deletion, so they do
-        // not belong in a new album either.
-        let extras = Set(duplicateGroups.flatMap(\.extras))
+        // not belong in a new album either. Ones that only look alike do.
+        let extras = Set(duplicateGroups.flatMap(\.certain))
         let candidates = AlbumIdeas.candidates(ids.compactMap { records[$0] }, excluded: extras, options: settings.classifierOptions)
         let labels = AlbumIdeas.labelCounts(candidates)
         guard !labels.isEmpty else { return [] }
@@ -339,6 +396,13 @@ final class AnalysisEngine: ObservableObject {
         let proposals = await ask(labels, AlbumIdeas.takenTitles(existingAlbums: albums))
         return AlbumIdeas.ideas(from: proposals, candidates: candidates, existingAlbums: albums)
     }
+
+    #if DEBUG
+    /// The copies that stay when these extra ones go, for the self-check.
+    func betterCopies(of extras: [String]) -> [String] {
+        duplicateGroups.filter { !$0.certain.isDisjoint(with: extras) }.map(\.keep)
+    }
+    #endif
 
     /// What analysis found for an item, or nil if it has not been analysed.
     func record(for id: String) -> AnalysisRecord? {
@@ -371,8 +435,9 @@ final class AnalysisEngine: ObservableObject {
         let kept = keptIDs
         let options = settings.classifierOptions
         let duplicates = duplicateGroups
+        let changed = changedIDs
         let lists = await Task.detached(priority: .userInitiated) { () -> AnalysisWorker.Lists in
-            AnalysisWorker.buildLists(records: snapshot, kept: kept, options: options, duplicates: duplicates)
+            AnalysisWorker.buildLists(records: snapshot, kept: kept, changed: changed, options: options, duplicates: duplicates)
         }.value
         // A newer refresh started while this one was working; let it win.
         if generation == suggestionGeneration {
@@ -403,11 +468,31 @@ final class AnalysisEngine: ObservableObject {
     func didDelete(ids: [String]) async {
         for id in ids {
             records[id] = nil
+            details[id] = nil
         }
         analyzedCount = records.count
-        await recomputeDuplicates()
         persist()
-        await refreshSuggestions()
+        await update()
+    }
+
+    /// Which of these items may still be deleted for the reason they were
+    /// suggested. Asked right before deleting, because the library can change
+    /// at any moment: a heart, an edit, or the better copy deleted in Photos
+    /// or on another device.
+    func stillSuggested(_ ids: [String], for reason: CleanupReason) async -> [String] {
+        let groups = duplicateGroups
+        let looks = details
+        let facts = reason == .meme ? records.mapValues(\.facts) : [:]
+        return await Task.detached(priority: .userInitiated) { () -> [String] in
+            if reason == .duplicate {
+                return AnalysisWorker.stillDuplicates(ids, groups: groups, details: looks)
+            }
+            // What iOS calls a screenshot or a recording stays one, edited or not.
+            let fine = Set(PhotoLibrary.assets(withIdentifiers: ids).filter { asset in
+                !asset.isFavorite && (facts[asset.localIdentifier].map { asset.isSameVersion(as: $0) } ?? true)
+            }.map(\.localIdentifier))
+            return ids.filter { fine.contains($0) }
+        }.value
     }
 }
 
@@ -472,6 +557,99 @@ enum AnalysisWorker {
         }
     }
 
+    /// What has changed in the library for items that were analysed.
+    struct LibraryChanges: Sendable {
+        var gone: [String] = []
+        /// Items whose heart is not as noted, with how it is now.
+        var favorites: [String: Bool] = [:]
+        /// Items that were edited since they were analysed.
+        var changed: Set<String> = []
+    }
+
+    static func compareWithLibrary(_ known: [String: AssetFacts]) -> LibraryChanges {
+        var found = LibraryChanges()
+        var gone = Set(known.keys)
+        for asset in PhotoLibrary.assets(withIdentifiers: Array(known.keys)) {
+            let id = asset.localIdentifier
+            gone.remove(id)
+            guard let facts = known[id] else { continue }
+            if asset.isFavorite != facts.isFavorite { found.favorites[id] = asset.isFavorite }
+            if !asset.isSameVersion(as: facts) { found.changed.insert(id) }
+        }
+        found.gone = Array(gone)
+        return found
+    }
+
+    /// Finds copies in two steps: the fingerprints from the analysis say
+    /// which few items may be copies, and a closer look at those, at the
+    /// pictures as they are now, says which really are.
+    static func findDuplicates(
+        in records: [String: AnalysisRecord],
+        details known: [String: PictureDetail]
+    ) async -> (groups: [DuplicateGroup], details: [String: PictureDetail]) {
+        let candidates = records.values.compactMap { record -> DuplicateFinder.Candidate? in
+            guard let hash = record.signals?.hash else { return nil }
+            return DuplicateFinder.Candidate(facts: record.facts, hash: hash)
+        }
+        let rough = DuplicateFinder.groups(in: candidates)
+        guard !rough.isEmpty else { return ([], [:]) }
+
+        var details: [String: PictureDetail] = [:]
+        var toLookAt: [String] = []
+        for asset in PhotoLibrary.assets(withIdentifiers: rough.flatMap(\.all)) {
+            let id = asset.localIdentifier
+            if let detail = known[id], AssetFacts.isSameEdit(detail.editedAt, asset.editedAt) {
+                details[id] = detail
+            } else {
+                toLookAt.append(id)
+            }
+        }
+        await withTaskGroup(of: (String, PictureDetail?).self) { group in
+            var waiting = toLookAt.makeIterator()
+            for _ in 0..<4 {
+                guard let id = waiting.next() else { break }
+                group.addTask { (id, await PictureLook.detail(id: id)) }
+            }
+            for await (id, detail) in group {
+                details[id] = detail
+                if let next = waiting.next() {
+                    group.addTask { (next, await PictureLook.detail(id: next)) }
+                }
+            }
+        }
+
+        let facts = Dictionary(uniqueKeysWithValues: rough.flatMap(\.all).compactMap { id in
+            records[id].map { (id, $0.facts) }
+        })
+        return (rough.flatMap { DuplicateFinder.refine($0, facts: facts, details: details) }, details)
+    }
+
+    /// The extra copies that have no heart and whose better copy is still
+    /// there, with neither of them edited since they were compared.
+    static func stillDuplicates(
+        _ ids: [String],
+        groups: [DuplicateGroup],
+        details: [String: PictureDetail]
+    ) -> [String] {
+        let asked = Set(ids)
+        var better: [String: String] = [:]
+        for group in groups {
+            for id in group.extras where asked.contains(id) { better[id] = group.keep }
+        }
+        var untouched: Set<String> = []
+        var favorites: Set<String> = []
+        for asset in PhotoLibrary.assets(withIdentifiers: Array(asked.union(better.values))) {
+            let id = asset.localIdentifier
+            if asset.isFavorite { favorites.insert(id) }
+            if let detail = details[id], !AssetFacts.isSameEdit(detail.editedAt, asset.editedAt) { continue }
+            untouched.insert(id)
+        }
+        return ids.filter { id in
+            guard let keep = better[id] else { return false }
+            return untouched.contains(id) && untouched.contains(keep) && !favorites.contains(id)
+        }
+    }
+
     /// The lists shown in the Clean Up tab.
     struct Lists: Sendable {
         var groups: [CleanupGroup]
@@ -481,6 +659,7 @@ enum AnalysisWorker {
     static func buildLists(
         records: [String: AnalysisRecord],
         kept: Set<String>,
+        changed: Set<String>,
         options: Classifier.Options,
         duplicates: [DuplicateGroup]
     ) -> Lists {
@@ -519,7 +698,9 @@ enum AnalysisWorker {
         var analysedRecordings: [AssetFacts] = []
         var memes: [AssetFacts] = []
         var confidentMemes: Set<String> = []
-        for (id, record) in records where !kept.contains(id) {
+        // An edited picture may no longer be what it was taken for, so it is
+        // not suggested again until a scan has looked at it.
+        for (id, record) in records where !kept.contains(id) && !changed.contains(id) {
             let classification = Classifier.classify(record, options: options)
             switch classification.cleanup {
             case .screenshot where !screenshotSet.contains(id):
@@ -555,17 +736,27 @@ enum AnalysisWorker {
             options: options
         )
 
-        // Analysis results can outlive the items they describe.
-        let fromRecords = (receivedScreenshots + analysedRecordings + memes + duplicateExtras).map(\.id) + unsorted
-        let existing = Set(PhotoLibrary.assets(withIdentifiers: fromRecords).map(\.localIdentifier))
+        // Analysis results can outlive the items they describe, and a heart
+        // may have been added since.
+        let suggested = (receivedScreenshots + analysedRecordings + memes + duplicateExtras).map(\.id)
+        var existing: Set<String> = []
+        var favorites: Set<String> = []
+        for asset in PhotoLibrary.assets(withIdentifiers: suggested + unsorted) {
+            existing.insert(asset.localIdentifier)
+            if asset.isFavorite { favorites.insert(asset.localIdentifier) }
+        }
         func newestFirst(_ facts: [AssetFacts]) -> [String] {
             facts
-                .filter { existing.contains($0.id) }
+                .filter { existing.contains($0.id) && !favorites.contains($0.id) }
                 .sorted(by: AssetFacts.newestFirst)
                 .map(\.id)
         }
 
-        let duplicateIDs = newestFirst(duplicateExtras)
+        // True copies first, ticked; what only looks alike after them.
+        let certain = Set(duplicates.flatMap(\.certain))
+        let copyIDs = newestFirst(duplicateExtras.filter { certain.contains($0.id) })
+        let alikeIDs = newestFirst(duplicateExtras.filter { !certain.contains($0.id) })
+        let recordingIDs = newestFirst(analysedRecordings)
         let memeIDs = newestFirst(memes)
         let groups = [
             CleanupGroup(
@@ -577,8 +768,8 @@ enum AnalysisWorker {
             ),
             CleanupGroup(
                 reason: .screenRecording,
-                ids: recordings + newestFirst(analysedRecordings),
-                preselected: recordingSet.union(analysedRecordings.map(\.id))
+                ids: recordings + recordingIDs,
+                preselected: recordingSet.union(recordingIDs)
             ),
             CleanupGroup(
                 reason: .meme,
@@ -587,8 +778,8 @@ enum AnalysisWorker {
             ),
             CleanupGroup(
                 reason: .duplicate,
-                ids: duplicateIDs,
-                preselected: Set(duplicateIDs)
+                ids: copyIDs + alikeIDs,
+                preselected: Set(copyIDs)
             ),
         ]
         return Lists(groups: groups, unsorted: unsorted.filter { existing.contains($0) })

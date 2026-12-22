@@ -229,7 +229,9 @@ final class PhotoLibrary: NSObject, ObservableObject {
     // MARK: - Deleting
 
     enum DeleteOutcome: Equatable {
-        case deleted(Int)
+        /// What is gone now, and what iOS does not let Klean delete, such as
+        /// items synced from a computer.
+        case deleted([String], refused: [String])
         /// The person tapped "Don't Allow" on the system confirmation.
         case declined
         case failed(String)
@@ -238,15 +240,20 @@ final class PhotoLibrary: NSObject, ObservableObject {
     /// Asks iOS to delete items. iOS always shows its own confirmation first,
     /// and deleted items stay in Recently Deleted for 30 days.
     func delete(ids: [String]) async -> DeleteOutcome {
-        let targets = await Task.detached(priority: .userInitiated) { () -> [PHAsset] in
-            PhotoLibrary.assets(withIdentifiers: ids).filter { $0.canPerform(.delete) }
+        let (targets, refused) = await Task.detached(priority: .userInitiated) { () -> ([PHAsset], [String]) in
+            let assets = PhotoLibrary.assets(withIdentifiers: ids)
+            return (
+                assets.filter { $0.canPerform(.delete) },
+                assets.filter { !$0.canPerform(.delete) }.map(\.localIdentifier)
+            )
         }.value
-        guard !targets.isEmpty else { return .deleted(0) }
+        let gone = ids.filter { !refused.contains($0) }
+        guard !targets.isEmpty else { return .deleted(gone, refused: refused) }
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 PHAssetChangeRequest.deleteAssets(targets as NSArray)
             }
-            return .deleted(targets.count)
+            return .deleted(gone, refused: refused)
         } catch {
             let nsError = error as NSError
             // PHPhotosError.userCancelled: the person said no to the system prompt.

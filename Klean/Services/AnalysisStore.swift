@@ -4,6 +4,7 @@ import Foundation
 actor AnalysisStore {
     private let directory: URL
     private var recordsURL: URL { directory.appendingPathComponent("analysis-v\(AnalysisRecord.currentVersion).json") }
+    private var detailsURL: URL { directory.appendingPathComponent("details-v1.plist") }
     private var keptURL: URL { directory.appendingPathComponent("kept.json") }
 
     init() {
@@ -18,7 +19,19 @@ actor AnalysisStore {
     }
 
     func save(records: [String: AnalysisRecord]) {
-        write(records, to: recordsURL)
+        write(try? JSONEncoder().encode(records), to: recordsURL)
+    }
+
+    /// The closer look taken at the few pictures that may be copies.
+    func loadDetails() -> [String: PictureDetail] {
+        guard let data = try? Data(contentsOf: detailsURL) else { return [:] }
+        return (try? PropertyListDecoder().decode([String: PictureDetail].self, from: data)) ?? [:]
+    }
+
+    func save(details: [String: PictureDetail]) {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        write(try? encoder.encode(details), to: detailsURL)
     }
 
     /// Items the person chose to keep, so they are not suggested again.
@@ -28,18 +41,33 @@ actor AnalysisStore {
     }
 
     func save(kept: Set<String>) {
-        write(kept, to: keptURL)
+        write(try? JSONEncoder().encode(kept), to: keptURL)
     }
 
     func removeRecords() {
         try? FileManager.default.removeItem(at: recordsURL)
+        try? FileManager.default.removeItem(at: detailsURL)
     }
 
-    private func write<Value: Encodable>(_ value: Value, to url: URL) {
+    /// Keeps everything Klean knows about the photos out of the iPhone's
+    /// backups. It describes what they show, and is of no use on another
+    /// iPhone, where every item goes by a new identifier.
+    func leaveOutOfBackups() {
+        var folder = directory
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? folder.setResourceValues(values)
+    }
+
+    private func write(_ data: Data?, to url: URL) {
+        guard let data else { return }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(value)
-            try data.write(to: url, options: .atomic)
+            leaveOutOfBackups()
+            // Unreadable while the iPhone is locked, though a scan that is
+            // still running then can save what it has.
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
         } catch {
             // The cache is a convenience: losing a write only means some
             // pictures get analysed again next time.

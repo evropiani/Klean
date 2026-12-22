@@ -2,7 +2,7 @@
 
 An iPhone app that sorts your photo and video library into albums and suggests what to delete: screenshots, memes, screen recordings and duplicates.
 
-Everything runs on the phone. Klean has no server and no account, and nothing is uploaded.
+Everything runs on the phone. Klean has no server and no account, and nothing is uploaded. When it opens, it loads its announcements from evropiani.com (or kultr.cc if that can't be reached); nothing about you or your photos is sent.
 
 <p>
   <img src="docs/screenshots/1-library.jpg" width="19%" alt="The library">
@@ -31,9 +31,9 @@ If you already have an album with a matching name (for example "Food" or "Essen"
 | Screenshots | iOS flags screenshots taken on this phone. Screenshots sent to you by others are recognised by how they look. | Your own: yes. Received ones: no. |
 | Screen Recordings | iOS flags them. | Yes |
 | Memes | Pictures that did not come from a camera and carry a caption, confirmed by Apple Intelligence when available. | Only the confident ones |
-| Duplicates | Visually identical copies, even at different sizes. The best copy is kept. | Yes |
+| Duplicates | Copies of the same picture, even at different sizes, and pictures that look almost the same. The best copy is kept. | Only exact copies |
 
-Nothing is deleted until you choose it and confirm in the dialog iOS shows. Deleted items stay in Recently Deleted for 30 days. Favorites are never suggested, and "Keep" removes an item from the suggestions for good.
+Nothing is deleted until you choose it and confirm in the dialog iOS shows. Deleted items stay in Recently Deleted for 30 days. Favorites are never suggested, and "Keep" removes an item from the suggestions for good. Klean follows changes made in Photos, and checks once more right before deleting that each item is still what it was suggested as: the last copy of a picture is never suggested as a duplicate.
 
 **Go through unsorted items.** Items Klean could not place in an album are listed in two places:
 
@@ -52,7 +52,9 @@ Each item goes through up to three steps, and stops at the first one that settle
 
 Videos are sorted by their poster frame.
 
-Results are cached, so each item is analysed once. A first scan of a large library takes a while; later scans only look at new items. In the simulator step 2 ran at about three items a second. It has not been timed on an iPhone yet.
+Duplicates are found in two steps: a rough fingerprint finds the few items that may be copies, then those are compared closely (64 × 64 cells of brightness, plus colours; for videos a frame from the middle too). Only what is the same in every cell counts as an exact copy.
+
+Results are cached, so each item is analysed once, and again after it was edited. They stay on the iPhone and are left out of its backups. A first scan of a large library takes a while; later scans only look at new and edited items. In the simulator step 2 ran at about three items a second. It has not been timed on an iPhone yet.
 
 ## Requirements
 
@@ -93,7 +95,7 @@ The rules live in `Klean/Core` and are worth knowing if you want to tune behavio
 - `LabelMap.swift` maps the image classifier's 1,303 labels to albums.
 - `MemeScorer.swift` holds the meme evidence and thresholds.
 - `Classifier.swift` combines everything into "which album, and suggest deleting or not".
-- `DuplicateFinder.swift` groups identical pictures.
+- `DuplicateFinder.swift` groups pictures that may be copies, and `PictureDetail.swift` compares them closely.
 
 ## Tests
 
@@ -103,11 +105,11 @@ swift test
 
 runs the Core tests on macOS or Linux. They cover the sorting rules, meme scoring, duplicate detection, album matching and the choice of what to ask Apple Intelligence.
 
-GitHub Actions runs these tests and builds the app on every push.
+GitHub Actions runs these tests and builds the app on every push, and runs them again before a release is published.
 
 The app is built twice: with Xcode 27, whose SDK is the only one that can compile step 3, and with Xcode 26, to make sure it still builds without that step. The Xcode 27 build fails if step 3 did not make it into the app.
 
-There is also a **Simulator check**, started by hand from the Actions tab (it uses several macOS minutes). It fills a simulator's library with the four pictures in `Tests/SimulatorFixtures`, launches the app in a self-check mode that sorts the library with nobody touching it, and verifies the result: the meme is filed and suggested for deletion, the letter goes to Documents, the smaller copy of the duplicated photo is the one suggested, and the missing albums are created. It also saves a picture of each screen.
+There is also a **Simulator check**, started by hand from the Actions tab (it uses several macOS minutes). It fills a simulator's library with the pictures and the clip in `Tests/SimulatorFixtures`, launches the app in a self-check mode that sorts the library with nobody touching it, and verifies the result: the meme is filed and suggested for deletion, the letter goes to Documents, the smaller copy of the duplicated photo is ticked and the one with a boat drawn into it is not, a copy with a heart or without its better copy is not suggested, and the missing albums are created. It also saves a picture of each screen.
 
 ### What has and has not been tried
 

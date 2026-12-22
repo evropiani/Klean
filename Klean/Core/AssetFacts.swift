@@ -28,6 +28,25 @@ struct AssetFacts: Codable, Equatable, Sendable {
     /// Uniform type identifier of the original file, e.g. `public.png`.
     var typeIdentifier: String?
     var creationDate: Date?
+    /// When the picture itself was last edited, or nil if it is as it was
+    /// taken or saved. Absent in results from before Klean 0.4.1.
+    var editedAt: Date?
+
+    /// Whether an item still looks the way it did when these facts were
+    /// noted, going by its size, its length and when it was edited. Other
+    /// changes, such as a heart or a new album, do not touch the picture.
+    func isSameVersion(width: Int, height: Int, duration: Double, editedAt now: Date?) -> Bool {
+        guard width == pixelWidth, height == pixelHeight, abs(duration - self.duration) < 0.01 else { return false }
+        return Self.isSameEdit(editedAt, now)
+    }
+
+    static func isSameEdit(_ a: Date?, _ b: Date?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (a?, b?): return abs(a.timeIntervalSince(b)) < 0.01
+        default: return false
+        }
+    }
 
     var megapixels: Double {
         Double(pixelWidth) * Double(pixelHeight) / 1_000_000

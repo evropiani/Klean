@@ -105,7 +105,7 @@ struct CleanupView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 if engine.analyzedCount > 0 {
-                    Text("\(Format.count(engine.analyzedCount, "item")) analysed so far. Only new items are looked at again.")
+                    Text("\(Format.count(engine.analyzedCount, "item")) analysed so far. Only new and edited items are looked at again.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -128,7 +128,8 @@ struct CleanupGroupView: View {
             explanation: explanation,
             ids: group.ids,
             preselected: group.preselected,
-            emptyDetail: "There is nothing left to suggest here."
+            emptyDetail: "There is nothing left to suggest here.",
+            recheck: { await engine.stillSuggested($0, for: reason) }
         )
     }
 
@@ -141,7 +142,7 @@ struct CleanupGroupView: View {
         case .meme:
             return "Pictures that look saved from chats or the web rather than taken with a camera. Only the ones Klean is sure about are ticked."
         case .duplicate:
-            return "Extra copies of a picture or video you already have. The best copy of each is kept and not shown here."
+            return "Extra copies of a picture or video you already have. The best copy of each is kept and not shown here. Exact copies are ticked. Ones that only look alike, such as a second shot or an edited version, come after them, unticked."
         }
     }
 }
@@ -174,6 +175,8 @@ struct ReviewItemsView: View {
     var preselected: Set<String> = []
     var emptyDetail: String
     var onHandled: (([String]) -> Void)?
+    /// Asked right before deleting: which of the ticked items may still go.
+    var recheck: (([String]) async -> [String])?
 
     @EnvironmentObject private var library: PhotoLibrary
     @EnvironmentObject private var engine: AnalysisEngine
@@ -234,6 +237,10 @@ struct ReviewItemsView: View {
             // Items that have gone (deleted or kept) cannot stay ticked.
             selection.formIntersection(now)
         }
+        .onChange(of: preselected) { before, now in
+            // Klean is no longer sure about these: take its tick back.
+            selection.subtract(before.subtracting(now))
+        }
         .alert("Could Not Delete", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -288,12 +295,25 @@ struct ReviewItemsView: View {
         let ids = shown.filter { selection.contains($0) }
         isWorking = true
         Task {
+            if let recheck {
+                let fine = await recheck(ids)
+                if fine.count < ids.count {
+                    selection.formIntersection(fine)
+                    failure = "\(Format.count(ids.count - fine.count, "item")) changed in your library since Klean listed them, so nothing was deleted. They are no longer ticked. Check the list and delete again."
+                    isWorking = false
+                    await engine.update()
+                    return
+                }
+            }
             switch await library.delete(ids: ids) {
-            case .deleted:
+            case .deleted(let gone, let refused):
                 selection = []
-                handled.formUnion(ids)
-                onHandled?(ids)
-                await engine.didDelete(ids: ids)
+                handled.formUnion(gone)
+                onHandled?(gone)
+                if !refused.isEmpty {
+                    failure = "iOS does not let Klean delete \(Format.count(refused.count, "item")). They were probably synced from a computer, or belong to somebody else in a shared library."
+                }
+                await engine.didDelete(ids: gone)
             case .declined:
                 break
             case .failed(let reason):

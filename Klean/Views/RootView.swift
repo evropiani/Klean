@@ -80,7 +80,7 @@ struct MainTabs: View {
             // Let a burst of library changes settle before recalculating.
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled {
-                await engine.refreshSuggestions()
+                await engine.update()
             }
         }
     }

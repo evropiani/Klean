@@ -68,7 +68,22 @@ enum FactsBuilder {
             isAnimated: asset.playbackStyle == .imageAnimated,
             filename: filename,
             typeIdentifier: resource?.uniformTypeIdentifier,
-            creationDate: asset.creationDate
+            creationDate: asset.creationDate,
+            editedAt: asset.editedAt
         )
+    }
+}
+
+extension PHAsset {
+    /// When the picture was last edited, or nil if it never was. For an item
+    /// that was never edited the library's date of change says nothing about
+    /// the picture: it also moves for a heart or a new album.
+    var editedAt: Date? {
+        hasAdjustments ? modificationDate ?? .distantPast : nil
+    }
+
+    /// Whether the item still looks the way it did when these facts were noted.
+    func isSameVersion(as facts: AssetFacts) -> Bool {
+        facts.isSameVersion(width: pixelWidth, height: pixelHeight, duration: duration, editedAt: editedAt)
     }
 }

@@ -73,6 +73,24 @@ enum SelfCheck {
             var labels: [String]
             var filenames: [String]
         }
+        /// The Duplicates list while the library changes around it, by file name.
+        struct DuplicatesCheck: Encodable {
+            /// All of them, and the ones ticked in advance.
+            var listed: [String]
+            var ticked: [String]
+            /// After the ticked ones got a heart, and after it was taken away.
+            var listedWithHeart: [String]
+            var listedAfterwards: [String]
+            /// After the better copies were hidden, which to Klean is as if
+            /// they were deleted: the list, and which of the ticked ones it
+            /// would still have deleted before it noticed.
+            var betterCopies: [String]
+            var hidden: Bool
+            var stillFineWithoutBetterCopy: [String]
+            var listedWithoutBetterCopy: [String]
+        }
+        var duplicates: DuplicatesCheck
+
         /// Ideas made with a stand-in for the language model, which the
         /// simulator does not have, and the album created from the first.
         var ideas: [IdeaEntry]
@@ -150,6 +168,51 @@ enum SelfCheck {
             note("video loaded \(loaded), looped \(loops) times, at \(position)s after waiting")
         }
 
+        // Duplicates have to follow the library: a heart added later, and
+        // the better copy going away.
+        func duplicateIDs() -> [String] {
+            engine.suggestions.first { $0.reason == .duplicate }?.ids ?? []
+        }
+        func change(_ ids: [String], _ body: @escaping @Sendable (PHAssetChangeRequest) -> Void) async -> Bool {
+            let options = PHFetchOptions()
+            options.includeHiddenAssets = true
+            let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options)
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    assets.enumerateObjects { asset, _, _ in body(PHAssetChangeRequest(for: asset)) }
+                }
+                return true
+            } catch {
+                note("a change was refused: \(error)")
+                return false
+            }
+        }
+        await engine.update()
+        let listed = duplicateIDs()
+        let ticked = listed.filter { (engine.suggestions.first { $0.reason == .duplicate }?.preselected ?? []).contains($0) }
+        _ = await change(ticked) { $0.isFavorite = true }
+        await engine.update()
+        let withHeart = duplicateIDs()
+        _ = await change(ticked) { $0.isFavorite = false }
+        await engine.update()
+        let afterwards = duplicateIDs()
+        let better = engine.betterCopies(of: ticked)
+        let hidden = await change(better) { $0.isHidden = true }
+        let stillFine = await engine.stillSuggested(ticked, for: .duplicate)
+        let betterNames = better.map(name)
+        await engine.update()
+        let withoutBetter = duplicateIDs()
+        _ = await change(better) { $0.isHidden = false }
+        let duplicates = Report.DuplicatesCheck(
+            listed: listed.map(name), ticked: ticked.map(name),
+            listedWithHeart: withHeart.map(name), listedAfterwards: afterwards.map(name),
+            betterCopies: betterNames, hidden: hidden,
+            stillFineWithoutBetterCopy: stillFine.map(name), listedWithoutBetterCopy: withoutBetter.map(name)
+        )
+        note("duplicates \(listed.count), \(ticked.count) ticked, \(withHeart.count) with a heart, \(withoutBetter.count) without the better copy")
+        // Hiding dropped what was known about them.
+        await engine.analyze(ids: ids)
+
         // Album ideas, with a stand-in that proposes one album for the most
         // common label. Everything after the model is the real thing.
         let ideas = await engine.albumIdeas(for: ids) { labels, _ in
@@ -193,6 +256,7 @@ enum SelfCheck {
             keptFromUnsorted: keptFromUnsorted,
             unsortedAfterKeep: unsortedAfterKeep,
             video: video,
+            duplicates: duplicates,
             ideas: ideas.map { Report.IdeaEntry(title: $0.title, labels: $0.labels, filenames: $0.assetIDs.map(name)) },
             ideaAlbumAdded: ideaAlbumAdded
         )
