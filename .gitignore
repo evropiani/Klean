@@ -19,3 +19,4 @@ build/
 *.pem
 *.mobileprovision
 .env
+__pycache__/
