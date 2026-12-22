@@ -1,6 +1,33 @@
 {
   "subtitle": "Sorts your photos into albums and finds what to delete.",
   "localizedDescription": "Klean sorts your photo and video library into albums and suggests what to delete. Everything runs on the iPhone: no server, no account, nothing is uploaded.\n\n• Sort into albums: Klean shows you the plan first, and you untick what you don't want. Items are added to albums, never moved or removed.\n• Your own albums are used when the names match, and with Apple Intelligence Klean suggests new albums too.\n• Clean Up suggests screenshots, screen recordings, memes and duplicates to delete. Nothing goes until you confirm, and Favorites are never suggested.\n• Go through the items Klean couldn't place, and delete or keep them.\n\nFree and open source: github.com/evropiani/Klean",
+  "screenshots": [
+    {
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Klean/HEAD/docs/screenshots/1-library.jpg?v=2026-12-22",
+      "width": 1320,
+      "height": 2868
+    },
+    {
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Klean/HEAD/docs/screenshots/2-organize.jpg?v=2026-12-22",
+      "width": 1320,
+      "height": 2868
+    },
+    {
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Klean/HEAD/docs/screenshots/3-cleanup.jpg?v=2026-12-22",
+      "width": 1320,
+      "height": 2868
+    },
+    {
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Klean/HEAD/docs/screenshots/4-duplicates.jpg?v=2026-12-22",
+      "width": 1320,
+      "height": 2868
+    },
+    {
+      "imageURL": "https://raw.githubusercontent.com/evropiani/Klean/HEAD/docs/screenshots/5-dark-library.jpg?v=2026-12-22",
+      "width": 1320,
+      "height": 2868
+    }
+  ],
   "iconURL": "https://raw.githubusercontent.com/evropiani/Klean/main/Klean/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "tintColor": "#C2410C"
 }

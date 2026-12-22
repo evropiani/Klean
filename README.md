@@ -4,6 +4,16 @@ An iPhone app that sorts your photo and video library into albums and suggests w
 
 Everything runs on the phone. Klean has no server and no account, and nothing is uploaded.
 
+<p>
+  <img src="docs/screenshots/1-library.jpg" width="19%" alt="The library">
+  <img src="docs/screenshots/2-organize.jpg" width="19%" alt="A sort plan">
+  <img src="docs/screenshots/3-cleanup.jpg" width="19%" alt="Clean Up">
+  <img src="docs/screenshots/4-duplicates.jpg" width="19%" alt="Duplicates">
+  <img src="docs/screenshots/5-dark-library.jpg" width="19%" alt="The library in dark mode">
+</p>
+
+The photos in the screenshots are in the public domain ([credits](docs/screenshots/CREDITS.md)).
+
 ## What it does
 
 **Sort into albums.** Pick a few items in the library grid, or sort everything. Klean analyses the items, then shows a plan: which albums they would go into, which of those albums already exist and which would be created. You can untick whole albums or single items before anything changes. Items are *added* to albums; nothing is moved, copied or removed from where it is.

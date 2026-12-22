@@ -13,6 +13,7 @@ Without photos.json (or with --search) it searches Openverse instead and
 writes what it found to OUT_DIR/found.json, to be checked and pinned.
 """
 import json
+import re
 import shutil
 import sys
 import time
@@ -53,6 +54,16 @@ def get(url, tries=4):
             time.sleep(3 * (attempt + 1))
 
 
+def readable(name):
+    """Some sources send names escaped ("Fr%E9", "%u0144"); turn them back."""
+    name = re.sub(r"%u([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), name)
+    try:
+        name = urllib.parse.unquote(name, errors="strict")
+    except UnicodeDecodeError:
+        name = urllib.parse.unquote(name, encoding="latin-1")
+    return name.strip()
+
+
 def search(query, want=3):
     params = urllib.parse.urlencode({
         "q": query, "license": "cc0,pdm", "category": "photograph",
@@ -69,7 +80,7 @@ def search(query, want=3):
             "query": query,
             "id": item["id"],
             "title": item.get("title") or "",
-            "creator": item.get("creator") or "unknown",
+            "creator": readable(item.get("creator") or "") or "unknown",
             "license": item["license"],
             "source": item.get("source") or item.get("provider") or "",
             "page": item.get("foreign_landing_url") or "",
