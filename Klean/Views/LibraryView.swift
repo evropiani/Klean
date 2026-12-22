@@ -64,6 +64,15 @@ struct LibraryView: View {
             .sheet(item: $sortRequest) { request in
                 OrganizeView(ids: request.ids)
             }
+            #if DEBUG
+            .task {
+                // For the screenshots: open the sort plan for everything.
+                if UserDefaults.standard.string(forKey: "KleanTab") == "organize" {
+                    try? await Task.sleep(for: .seconds(1))
+                    startSorting()
+                }
+            }
+            #endif
         }
     }
 

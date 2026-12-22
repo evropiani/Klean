@@ -4,6 +4,13 @@ import SwiftUI
 /// Suggestions for what to delete, grouped by reason.
 struct CleanupView: View {
     @EnvironmentObject private var engine: AnalysisEngine
+    #if DEBUG
+    /// For the screenshots: `-KleanTab cleanup-meme` opens that group.
+    @State private var openGroup: CleanupReason? = {
+        guard let tab = UserDefaults.standard.string(forKey: "KleanTab"), tab.hasPrefix("cleanup-") else { return nil }
+        return CleanupReason(rawValue: String(tab.dropFirst("cleanup-".count)))
+    }()
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -53,6 +60,11 @@ struct CleanupView: View {
                 }
             }
             .navigationTitle("Clean Up")
+            #if DEBUG
+            .navigationDestination(item: $openGroup) { reason in
+                CleanupGroupView(reason: reason)
+            }
+            #endif
         }
     }
 

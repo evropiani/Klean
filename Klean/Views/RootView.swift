@@ -91,8 +91,9 @@ extension MainTabs {
     /// simulator check uses to take a picture of each screen.
     private static var initialTab: Screen {
         #if DEBUG
-        if let name = UserDefaults.standard.string(forKey: "KleanTab"), let tab = Screen(rawValue: name) {
-            return tab
+        if let name = UserDefaults.standard.string(forKey: "KleanTab") {
+            if let tab = Screen(rawValue: name) { return tab }
+            if name.hasPrefix("cleanup-") { return .cleanup }
         }
         #endif
         return .library

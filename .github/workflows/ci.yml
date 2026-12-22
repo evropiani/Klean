@@ -5,6 +5,11 @@ on:
     branches: ["main", "cc/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      screenshots:
+        description: "Take the store screenshots instead of the simulator check"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
@@ -82,7 +87,7 @@ jobs:
   # started by hand from the Actions tab.
   simulator-check:
     name: Simulator check
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.screenshots
     # Xcode 27 and its iOS 27 simulator: the same toolchain the release uses.
     runs-on: xcode-27
     timeout-minutes: 30
@@ -162,3 +167,104 @@ jobs:
           name: simulator-check
           path: out
           retention-days: 7
+
+  # The screenshots for the README and the iPhone source, taken in a
+  # simulator whose library holds only public domain photos and pictures
+  # drawn for Klean (scripts/screenshots/library.py). Pushed to the
+  # ci-screenshots branch.
+  screenshots:
+    name: Screenshots
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      BUNDLE_ID: com.evropiani.klean
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$NEWEST"
+          xcodebuild -version
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project Klean.xcodeproj \
+            -target Klean \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+            -quiet
+      - name: Make the photo library
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q pillow
+          .venv/bin/python scripts/screenshots/library.py shots-src
+          ls -la shots-src/library
+      - name: A simulator with only those pictures
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 Tests/simulator_check.py pick-device)
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$UDID"
+          # A new simulator comes with Apple's sample photos. Boot it once so
+          # it is set up, then empty its library before the real start.
+          xcrun simctl erase "$UDID" || true
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          sleep 10
+          xcrun simctl shutdown "$UDID"
+          MEDIA="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media"
+          echo "Before:"; find "$MEDIA/DCIM" -type f 2>/dev/null | head -20 || true
+          rm -rf "$MEDIA/DCIM" "$MEDIA/PhotoData"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl addmedia "$UDID" shots-src/library/*
+          xcrun simctl install "$UDID" build/Debug-iphonesimulator/Klean.app
+          xcrun simctl privacy "$UDID" grant photos "$BUNDLE_ID"
+          TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+          sqlite3 "$TCC" "update access set auth_version=2 where service='kTCCServicePhotos' and client='$BUNDLE_ID' and auth_version<2"
+          echo "After:"; find "$MEDIA/DCIM" -type f | sed 's/.*DCIM//' | head -60
+          sleep 5
+      - name: Take the pictures
+        run: |
+          mkdir -p shots
+          shoot() {
+            xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+            xcrun simctl launch "$UDID" "$BUNDLE_ID" -KleanTab "$2"
+            sleep "$3"
+            xcrun simctl io "$UDID" screenshot "shots/$1.png" || echo "no picture of $1"
+          }
+          for look in light dark; do
+            xcrun simctl ui "$UDID" appearance "$look"
+            # The sort plan looks at every item first, which also fills
+            # Clean Up's suggestions for the screens after it.
+            shoot "$look-organize" organize 75
+            shoot "$look-library" library 10
+            shoot "$look-cleanup" cleanup 10
+            shoot "$look-memes" cleanup-meme 10
+            shoot "$look-duplicates" cleanup-duplicate 10
+            shoot "$look-screenshots" cleanup-screenshot 10
+            shoot "$look-settings" settings 8
+          done
+          cp shots-src/CREDITS.md shots/
+          cp shots-src/found.json shots/ 2>/dev/null || true
+          # Small copies of the photos, to check them without the simulator.
+          mkdir -p shots/photos
+          for f in shots-src/library/*; do sips -Z 480 "$f" --out "shots/photos/$(basename "${f%.*}").jpg" -s format jpeg >/dev/null; done
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -d shots ] || exit 0
+          cd shots
+          git init -q
+          git checkout -q -b ci-screenshots
+          git add .
+          git -c user.name="Klean CI" -c user.email="ci@klean.invalid" commit -qm "Screenshots for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
