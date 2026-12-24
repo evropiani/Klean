@@ -13,6 +13,13 @@ struct WhatsNewItem: Identifiable {
 enum WhatsNew {
     /// Newest first.
     static let releases: [(version: String, items: [WhatsNewItem])] = [
+        ("0.4.2", [
+            WhatsNewItem(
+                symbol: "house.fill",
+                title: "Announcements From One Place",
+                text: "Klean\u{2019}s announcements come only from evropiani.com now. The old site, kultr.cc, is gone, so Klean no longer asks it. Nothing else has changed."
+            ),
+        ]),
         ("0.4.1", [
             WhatsNewItem(
                 symbol: "square.on.square",

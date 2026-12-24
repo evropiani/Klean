@@ -2,7 +2,7 @@
 
 An iPhone app that sorts your photo and video library into albums and suggests what to delete: screenshots, memes, screen recordings and duplicates.
 
-Everything runs on the phone. Klean has no server and no account, and nothing is uploaded. When it opens, it loads its announcements from evropiani.com (or kultr.cc if that can't be reached); nothing about you or your photos is sent.
+Everything runs on the phone. Klean has no server and no account, and nothing is uploaded. When it opens, it loads its announcements from evropiani.com; nothing about you or your photos is sent.
 
 <p>
   <img src="docs/screenshots/1-library.jpg" width="19%" alt="The library">

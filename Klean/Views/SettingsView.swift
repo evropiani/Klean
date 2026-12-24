@@ -60,7 +60,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Text("Klean analyses your photos and videos on this iPhone using Apple\u{2019}s built-in image analysis and Apple Intelligence. Nothing is uploaded, and Klean has no account or server. What it works out stays on this iPhone and is left out of its backups.\n\nWhen it opens, Klean loads its announcements from evropiani.com, or from kultr.cc if that can\u{2019}t be reached. Nothing about you or your photos is sent; like any website, they see your IP address.")
+                    Text("Klean analyses your photos and videos on this iPhone using Apple\u{2019}s built-in image analysis and Apple Intelligence. Nothing is uploaded, and Klean has no account or server. What it works out stays on this iPhone and is left out of its backups.\n\nWhen it opens, Klean loads its announcements from evropiani.com. Nothing about you or your photos is sent; like any website, it sees your IP address.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } header: {
